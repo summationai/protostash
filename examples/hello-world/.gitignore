@@ -1,0 +1,9 @@
+# What installing and running the example makes.
+node_modules/
+package-lock.json
+yarn.lock
+.yarn/
+.venv/
+uv.lock
+__pycache__/
+gen/

@@ -1,0 +1,97 @@
+[
+  {
+    "path": "/",
+    "width": 1280,
+    "status": 200,
+    "before": {
+      "text": "protostash",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "protostash",
+      "title": "protostash"
+    },
+    "problems": [
+      "console.error: Refused to apply style from 'http://protostash.test:8957/assets/index-CMv2dOh-.css' because its MIME type ('text/html') is not a supported stylesheet MIME type, and strict MIME checking is enabled.",
+      "requestfailed: http://protostash.test:8957/assets/index-CMv2dOh-.css"
+    ],
+    "screenshot": "control-css-home-1280.png",
+    "ok": false
+  },
+  {
+    "path": "/",
+    "width": 390,
+    "status": 200,
+    "before": {
+      "text": "protostash",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "protostash",
+      "title": "protostash"
+    },
+    "problems": [
+      "console.error: Refused to apply style from 'http://protostash.test:8957/assets/index-CMv2dOh-.css' because its MIME type ('text/html') is not a supported stylesheet MIME type, and strict MIME checking is enabled.",
+      "requestfailed: http://protostash.test:8957/assets/index-CMv2dOh-.css"
+    ],
+    "screenshot": "control-css-home-390.png",
+    "ok": false
+  },
+  {
+    "path": "/nothing",
+    "width": 1280,
+    "status": 404,
+    "before": {
+      "text": "Page not found",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "Page not found",
+      "title": "Page not found · protostash"
+    },
+    "problems": [
+      "console.error: Refused to apply style from 'http://protostash.test:8957/assets/index-CMv2dOh-.css' because its MIME type ('text/html') is not a supported stylesheet MIME type, and strict MIME checking is enabled.",
+      "requestfailed: http://protostash.test:8957/assets/index-CMv2dOh-.css"
+    ],
+    "screenshot": "control-css-404-1280.png",
+    "ok": false
+  },
+  {
+    "path": "/nothing",
+    "width": 390,
+    "status": 404,
+    "before": {
+      "text": "Page not found",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "Page not found",
+      "title": "Page not found · protostash"
+    },
+    "problems": [
+      "console.error: Refused to apply style from 'http://protostash.test:8957/assets/index-CMv2dOh-.css' because its MIME type ('text/html') is not a supported stylesheet MIME type, and strict MIME checking is enabled.",
+      "requestfailed: http://protostash.test:8957/assets/index-CMv2dOh-.css"
+    ],
+    "screenshot": "control-css-404-390.png",
+    "ok": false
+  },
+  {
+    "path": "/ (member)",
+    "status": 200,
+    "nav": 1,
+    "prerendered": false,
+    "problems": [
+      "console.error: Refused to apply style from 'http://protostash.test:8957/assets/index-CMv2dOh-.css' because its MIME type ('text/html') is not a supported stylesheet MIME type, and strict MIME checking is enabled.",
+      "requestfailed: http://protostash.test:8957/assets/index-CMv2dOh-.css"
+    ],
+    "ok": false
+  }
+]

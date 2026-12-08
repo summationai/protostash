@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package acme.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// What went wrong, in a form a client can act on.
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_NOT_FOUND = 1;
+  ERROR_CODE_INVALID_ARGUMENT = 2;
+  ERROR_CODE_CONFLICT = 3;
+}
+
+message Error {
+  ErrorCode code = 1;
+  string message = 2;
+  // Field paths that caused the error, such as "items[0].quantity".
+  repeated string fields = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}

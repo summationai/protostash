@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="32" viewBox="0 0 196 32" role="img" aria-label="Deploy on agent.cloud">
+<title>Deploy on agent.cloud</title>
+<rect x="0.5" y="0.5" width="195" height="31" rx="5.5" fill="#121211" stroke="#3A3936"/>
+<g transform="translate(12 8) scale(0.7273)">
+<rect x="8" width="5" height="22" rx="2" fill="#3FD0B0" transform="skewX(-20)"/>
+<rect x="17" width="5" height="22" rx="2" fill="#F06A8C" transform="skewX(-20)"/>
+<rect x="26" width="5" height="22" rx="2" fill="#F5983F" transform="skewX(-20)"/>
+<rect x="35" width="5" height="22" rx="2" fill="#4C8CF5" transform="skewX(-20)"/>
+</g>
+<text x="50" y="20.5" fill="#F3EFE6" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13">Deploy on <tspan font-weight="700" letter-spacing="-0.25">agent.cloud</tspan></text>
+</svg>

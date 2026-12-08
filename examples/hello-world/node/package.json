@@ -1,0 +1,12 @@
+{
+  "name": "hello-registry",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node hello.mjs"
+  },
+  "dependencies": {
+    "@buf/<your-app>_hello.bufbuild_es": "latest",
+    "@bufbuild/protobuf": "^2.17.0"
+  }
+}

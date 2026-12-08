@@ -1,0 +1,10 @@
+# Gates at 143fd12 (macOS, Node v24.14.1, local Postgres via createdb). The evidence alongside was collected at 832ddd1; later commits change tests, docs and one comment only.
+npm ci: ok
+npm run typecheck: exit 0
+npm test:
+ℹ tests 116
+ℹ pass 116
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+npm run build: exit 0

@@ -1,0 +1,16 @@
+# Replace both <your-app> with your copy's app name: the host is your copy's address, and the owner in module paths is
+# the app's name (or REGISTRY_OWNER, if your copy sets it).
+version: v2
+modules:
+  - path: .
+    name: <your-app>.ac0.app/<your-app>/hello
+    # Keep what installing the examples makes (a virtual environment, node_modules) out of the module.
+    excludes:
+      - python
+      - node
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

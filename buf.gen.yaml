@@ -1,0 +1,14 @@
+# Generates the TypeScript for the Buf registry API we serve (proto/ is vendored from buf.build/bufbuild/registry
+# and bufbuild/buf's proto/buf/alpha). Run: npm run gen:proto
+version: v2
+inputs:
+  - directory: proto
+    paths:
+      - proto/buf/registry/module/v1
+      - proto/buf/registry/owner/v1
+      - proto/buf/alpha/registry/v1alpha1/authn.proto
+plugins:
+  - local: node_modules/.bin/protoc-gen-es
+    out: server/gen
+    opt: [target=js+dts, import_extension=js]
+    include_imports: true

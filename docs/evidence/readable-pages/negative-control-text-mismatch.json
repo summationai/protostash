@@ -1,0 +1,78 @@
+[
+  {
+    "path": "/",
+    "width": 1280,
+    "status": 200,
+    "before": {
+      "text": "protostash",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": false,
+      "text": "protostash-x",
+      "title": "protostash"
+    },
+    "problems": [
+      "pageerror: Hydration failed because the server rendered text didn't match the client. As a result this tree will be regenerated on the client. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n- Date formatting in a user's locale which doesn't match the server.\n- External changing data without sending a snapshot of it along with the HTML.\n- Invalid HTML tag nesting.\n\nIt can also happen if the client has a browser extension installed which messes with the HTML before React loaded.\n\nhttps://react.dev/link/hydration-mismatch\n\n  <signed-out name=\"protostash-x\">\n    <Ne name=\"protostash-x\">\n      <header>\n      <main className=\"wrap page ...\">\n        <h1>\n+         protostash-x\n-         protostash\n        ...\n"
+    ],
+    "screenshot": "control-text-home-1280.png",
+    "ok": false
+  },
+  {
+    "path": "/",
+    "width": 390,
+    "status": 200,
+    "before": {
+      "text": "protostash",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": false,
+      "text": "protostash-x",
+      "title": "protostash"
+    },
+    "problems": [
+      "pageerror: Hydration failed because the server rendered text didn't match the client. As a result this tree will be regenerated on the client. This can happen if a SSR-ed Client Component used:\n\n- A server/client branch `if (typeof window !== 'undefined')`.\n- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n- Date formatting in a user's locale which doesn't match the server.\n- External changing data without sending a snapshot of it along with the HTML.\n- Invalid HTML tag nesting.\n\nIt can also happen if the client has a browser extension installed which messes with the HTML before React loaded.\n\nhttps://react.dev/link/hydration-mismatch\n\n  <signed-out name=\"protostash-x\">\n    <Ne name=\"protostash-x\">\n      <header>\n      <main className=\"wrap page ...\">\n        <h1>\n+         protostash-x\n-         protostash\n        ...\n"
+    ],
+    "screenshot": "control-text-home-390.png",
+    "ok": false
+  },
+  {
+    "path": "/nothing",
+    "width": 1280,
+    "status": 404,
+    "before": {
+      "text": "Page not found",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "Page not found",
+      "title": "Page not found · protostash"
+    },
+    "problems": [],
+    "screenshot": "control-text-404-1280.png",
+    "ok": true
+  },
+  {
+    "path": "/nothing",
+    "width": 390,
+    "status": 404,
+    "before": {
+      "text": "Page not found",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "Page not found",
+      "title": "Page not found · protostash"
+    },
+    "problems": [],
+    "screenshot": "control-text-404-390.png",
+    "ok": true
+  }
+]

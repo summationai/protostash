@@ -1,0 +1,156 @@
+# agent.cloud runs this app; see AGENTS.md for how to work on it. A copy (README: Host your own copy) puts its own app
+# name in `name` before `agc init --bring`, which then writes the `org` it builds in under it.
+[app]
+control = "https://agent.cloud"
+name = "protostash-registry"
+org = "summation-e65709"
+starter = "typescript@v1.2.36"   # the agent.cloud starter this app began from (agc init wrote it)
+icon = "icon.svg"
+
+[service.web]
+port   = 8080
+build  = "."                    # our Dockerfile: agent.cloud's Node build plus the SDK toolchain (tools/README.md)
+dev    = "npm run dev"          # agc up: the API and the UI on one port, reloading on save
+health = "/api/health"
+# Optional env, the same on both services: REGISTRY_OWNER (the owner in module paths; unset, a new registry takes the
+# app's name), REGISTRY_ADMINS (comma-separated email addresses that count as owners: for a registry run for someone
+# outside the organization, who agent.cloud gives no role; worked out per request, never stored as a role) and
+# PARITY_REPORT_TO (the daily buf.build comparison's email, one address or several comma-separated; unset, the
+# registry's owners get it).
+# REGISTRY_SUSPENDED stops a registry whose subscription ended (server/registry/suspend.ts): "read" makes it read-only
+# (buf reads and package downloads work; pushes, token changes and agents over MCP are refused), "all" refuses everything
+# but health, sign-in and the signed-out page, tokens included. Unset or empty is normal; any other value stops the app.
+# no `command`: agent.cloud's Node image runs `npm start`
+
+[service.worker]
+command = "node server/worker.ts"
+dev     = "npm run worker:dev"
+
+# Proto files (content-addressed) and the generated SDK packages.
+[storage]
+
+# The gRPC Python plugin binary, built once outside agent.cloud (tools/README.md): uploaded once by content.
+[[asset]]
+path = "tools/bin"
+
+[data.db]
+env        = "DATABASE_URL"
+migrations = "migrations/"
+
+# Every smoke flow must also pass while the registry is suspended (REGISTRY_SUSPENDED, server/registry/suspend.ts): the
+# hosting runbook sets "read" and "all" by a ship, and a ship goes live only if these pass in its rehearsal. So a step
+# that "all" refuses also accepts its refusal: 412 on buf's API, 423 everywhere else. Nothing but the switch answers
+# either, so each step still proves its rule while the registry runs normally. server/smoke-modes.test.ts runs these
+# flows against the production server in all three modes.
+[[check.smoke]]
+name  = "the registry API refuses a caller with no token"
+proves = ["registry-access.token-required"]
+steps = [
+  "GET /api/health -> 200",            # a deferred sample must not stop the registry from serving
+  "POST /buf.registry.module.v1.UploadService/Upload -> 401|412",
+  "POST /buf.registry.module.v1.ModuleService/GetModules -> 401|412",
+  "POST /buf.alpha.registry.v1alpha1.AuthnService/GetCurrentUser -> 401|412",
+]
+
+[[check.smoke]]
+name  = "buf registry login gets a code to approve"
+proves = ["registry-access.device-flow"]
+headers = { "Content-Type" = "application/x-www-form-urlencoded" }
+steps = [
+  "POST /oauth2/device/registration {client_name: 'smoke'} -> 200|423 as reg",
+  "POST /oauth2/device/authorization {form: '&client_id={reg.client_id}&'} -> 200|423",
+]
+
+[[check.smoke]]
+name  = "buf registry login's device flow answers the CLI in OAuth's own shape"
+proves = ["registry-access.device-flow", "sign-in.members-only"]
+steps = [
+  "POST /oauth2/device/registration {client_name: 'smoke'} -> 200|423",
+  "POST /oauth2/device/registration -> 400|423",
+  "POST /oauth2/device/token -> 400|423",
+  "SIGN IN approver-{run}@example.test",
+  "GET /device -> 403|423",                 # a smoke check's person is signed in but in no organization: the no-access page, not the app
+]
+
+[[check.smoke]]
+name  = "the Python index and copies refuse a caller with no token (smoke paths can't hold the npm @ scope)"
+proves = ["sdks.token-required", "sdks.unknown-package-path"]
+steps = [
+  "GET /gen/python/acme-common-protocolbuffers-python/ -> 401|423",
+  "PUT /gen/copy/python/x.whl -> 401|423",
+  "GET /gen/nothing-here -> 404|423",
+]
+
+[[check.smoke]]
+name  = "the registry pages' API needs someone signed in"
+proves = ["sign-in.required"]
+steps = [
+  "GET /api/tokens -> 401|423",
+  "GET /api/modules -> 401|423",
+  "GET /api/device/BCDF-GHJK -> 401|423",
+  "POST /api/tokens {name: 'x', scope: 'read'} -> 401|403|423",
+]
+
+[[check.smoke]]
+name  = "the plain signed-out page, its Sign in and its coding-agent guide answer without sign-in"
+proves = ["landing.public", "landing.sign-in", "landing.agents-md"]
+steps = [                               # status only, as smoke steps are: server/landing.test.ts proves what the page says
+  "GET / -> 200",
+  "GET /auth/sign-in -> 302",
+  "GET /agents.md -> 200",
+]
+
+[[check.smoke]]
+name  = "a signed-out visit to a registry page goes straight to sign-in, before any page"
+proves = ["sign-in.no-empty-page"]
+steps = [
+  "GET /acme/common -> 302|423",
+  "GET /tokens -> 302|423",
+]
+
+[[check.smoke]]
+name  = "a path that is no page is a real 404, and the prerender's bundle is never served"
+proves = ["pages.real-404", "pages.bundle-private"]
+steps = [                               # a mirror answers these too (server/dev.ts); the bodies are proved by server/readable.test.ts
+  "GET /no-such/page/here/at-all -> 404|423",
+  "GET /build/pages.json -> 404|423",
+]
+
+[[check.smoke]]
+name  = "admin-looking paths are no page: 404, not the UI"
+proves = ["pages.no-admin-pages", "sign-in.members-only"]
+steps = [
+  "SIGN IN pathprobe-{run}@example.test",
+  "GET /admin -> 404|423",
+  "GET /internal -> 404|423",
+  "GET /debug -> 404|423",
+  "GET /_debug -> 404|423",
+  "GET /manage -> 404|423",
+  "GET /dashboard -> 404|423",
+  "GET /tokens -> 403|423",                 # a real page, refused to someone outside the organization (not 404)
+]
+
+# An unused registry can stay empty only after a suspended start or an attempted seed that could not access its files.
+# In either case the deferral must not leave even a module or creation audit behind.
+[[check.invariant]]
+name = "a fresh registry has a module after startup"
+sql = """
+WITH startup AS (
+  SELECT o.id, to_jsonb(o)->>'hello_seed_state' AS state,
+         EXISTS (SELECT 1 FROM modules m WHERE m.org_id = o.id)
+           OR EXISTS (SELECT 1 FROM audit_events a WHERE a.org_id = o.id AND a.action = 'module.created') AS used
+    FROM orgs o
+)
+SELECT id FROM startup WHERE (state IS NULL AND NOT used) OR (state = '0' AND used)
+"""
+
+[mcp]
+server = "app"      # this app serves MCP at /mcp, its own OAuth on its own sign-in (SPEC.md AMCP-1); people's agents use its /api routes as tools
+
+# Your organization's default for new apps (an owner's setting); this app can choose otherwise here.
+[auth]
+# agent.cloud's sign-in on the registry's own pages (Google or an email link), not the edge gate: npm and yarn ask for scoped
+# packages as /gen/npm/v1/@buf%2f<name>, and the gate refuses any %-encoded path it would let through (EDGE-16).
+# the registry checks every request itself: a registry token on the buf CLI and package-manager paths (registry/tokens.ts), and
+# a signed-in owner or member of the organization on its pages and their API (registry/index.ts, member()).
+provider = "agent.cloud"

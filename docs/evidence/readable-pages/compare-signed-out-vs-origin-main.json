@@ -1,0 +1,26 @@
+[
+  {
+    "width": 1280,
+    "size_before": [
+      1280,
+      800
+    ],
+    "size_after": [
+      1280,
+      800
+    ],
+    "differing_pixels": 0
+  },
+  {
+    "width": 390,
+    "size_before": [
+      390,
+      800
+    ],
+    "size_after": [
+      390,
+      800
+    ],
+    "differing_pixels": 0
+  }
+]

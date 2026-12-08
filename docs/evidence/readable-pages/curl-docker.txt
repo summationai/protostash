@@ -1,0 +1,148 @@
+# docker build --platform linux/amd64 from git archive 832ddd1; AGENTCLOUD_APP_URL=https://protostash.agent.cloud
+# runs as: uid=1000(node) gid=1000(node) groups=1000(node)
+# build/ in the image: pages.json; react in node_modules after the prune: no
+
+=== GET / (HTML)
+HTTP/1.1 200 OK
+cache-control: no-store
+content-type: text/html; charset=UTF-8
+link: </?format=markdown>; rel="alternate"; type="text/markdown"
+vary: Accept
+x-robots-tag: noindex, nofollow
+
+  h1: <h1>protostash</h1>
+  root: <div id="root" data-prerendered data-page="signed-out">
+  head: <meta name="description" content="A private protobuf registry for the buf CLI. Members sign in to see its modules; coding agents read /agents.md."> <link rel="canonical" href="https://protostash.agent.cloud/"> <meta name="agent:documentation" content="/agents.md"> 
+
+=== GET / Accept: text/markdown
+HTTP/1.1 200 OK
+cache-control: no-store
+content-type: text/markdown; charset=UTF-8
+link: </?format=markdown>; rel="alternate"; type="text/markdown"
+vary: Accept
+x-robots-tag: noindex, nofollow
+[protostash](/)
+
+# protostash
+
+[Sign in](/auth/sign-in?return_to=/) [For coding agents: `/agents.md`](/agents.md)
+
+
+=== GET /?format=markdown
+HTTP/1.1 200 OK
+cache-control: no-store
+content-type: text/markdown; charset=UTF-8
+link: </?format=markdown>; rel="alternate"; type="text/markdown"
+vary: Accept
+x-robots-tag: noindex, nofollow
+[protostash](/)
+
+# protostash
+
+[Sign in](/auth/sign-in?return_to=/) [For coding agents: `/agents.md`](/agents.md)
+
+
+=== advertised documentation URLs
+/agents.md -> 200
+
+=== GET /robots.txt
+HTTP/1.1 200 OK
+cache-control: no-store
+content-type: text/plain; charset=UTF-8
+x-robots-tag: noindex, nofollow
+User-agent: *
+Content-Signal: search=no, ai-input=no, ai-train=no
+Allow: /
+
+
+=== GET /sitemap.xml
+HTTP/1.1 404 Not Found
+cache-control: no-store
+content-type: text/html; charset=UTF-8
+x-robots-tag: noindex, nofollow
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Page not found · protostash</title>
+    <script type="module" crossorigin src="/assets/index-DRr2eV2j.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CMv2dOh-.css">
+  </head>
+  <body>
+    <div id="root" data-prerendered data-page="not-found"><header class="topbar"><div class="wrap topbar-in"><a href="/" class="brand"><span class="ps-logo ps-logo-sm"><svg class="ps-logo-mark" viewBox="48 48 416 416" fill="none" aria-hidden="true"><path fill="var(--logo-brace)" d="M174 84h-22c-34 0-52 18-52 52v66c0 18-9 28-26 32l-10 2.5c-4.7 1.2-8 5.4-8 10.2v18.6c0 4.
+
+=== GET /llms.txt
+HTTP/1.1 404 Not Found
+cache-control: no-store
+content-type: text/html; charset=UTF-8
+x-robots-tag: noindex, nofollow
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Page not found · protostash</title>
+    <script type="module" crossorigin src="/assets/index-DRr2eV2j.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CMv2dOh-.css">
+  </head>
+  <body>
+    <div id="root" data-prerendered data-page="not-found"><header class="topbar"><div class="wrap topbar-in"><a href="/" class="brand"><span class="ps-logo ps-logo-sm"><svg class="ps-logo-mark" viewBox="48 48 416 416" fill="none" aria-hidden="true"><path fill="var(--logo-brace)" d="M174 84h-22c-34 0-52 18-52 52v66c0 18-9 28-26 32l-10 2.5c-4.7 1.2-8 5.4-8 10.2v18.6c0 4.
+
+=== GET /agents.md
+HTTP/1.1 200 OK
+cache-control: no-store
+content-type: text/markdown; charset=utf-8
+x-robots-tag: noindex, nofollow
+# protostash — guide for coding agents
+
+protostash is an open-source, private protobuf registry for the stock `buf` CL
+
+=== GET /no-such/page/here/at-all (a real 404)
+HTTP/1.1 404 Not Found
+cache-control: no-store
+content-type: text/html; charset=UTF-8
+x-robots-tag: noindex, nofollow
+
+  data-page: data-page="not-found"
+=== GET /acme/common signed out (a module page: sign-in)
+HTTP/1.1 302 Found
+cache-control: no-store
+location: /auth/sign-in?return_to=%2Facme%2Fcommon
+x-robots-tag: noindex, nofollow
+
+=== GET /tokens signed out (sign-in)
+HTTP/1.1 302 Found
+cache-control: no-store
+location: /auth/sign-in?return_to=%2Ftokens
+x-robots-tag: noindex, nofollow
+
+=== GET /admin
+HTTP/1.1 404 Not Found
+content-type: application/json
+x-robots-tag: noindex, nofollow
+
+=== GET /build/pages.json
+HTTP/1.1 404 Not Found
+cache-control: no-store
+content-type: text/html; charset=UTF-8
+x-robots-tag: noindex, nofollow
+
+=== GET /index.html
+HTTP/1.1 404 Not Found
+cache-control: no-store
+content-type: text/html; charset=UTF-8
+x-robots-tag: noindex, nofollow
+
+=== GET /icon.svg
+HTTP/1.1 200 OK
+content-type: image/svg+xml; charset=utf-8
+x-robots-tag: noindex, nofollow
+
+=== GET /auth/sign-in (redirect)
+HTTP/1.1 302 Found
+location: [redacted]
+x-robots-tag: noindex, nofollow
+

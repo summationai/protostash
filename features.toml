@@ -1,0 +1,403 @@
+summary = "A private Buf schema registry for your organization. Make a token, log in with the stock buf CLI, push protobuf modules, browse their files and history, and install their SDKs."
+
+[[stage]]
+id = "access"
+name = "Get access"
+does = "Make a registry token that the buf CLI and CI can sign in with."
+
+[[stage]]
+id = "publish"
+name = "Publish"
+does = "Log in from the buf CLI and push protobuf modules to the registry."
+
+[[stage]]
+id = "install"
+name = "Install SDKs"
+does = "Install the generated Python and npm packages for a module, under the same names and versions as buf.build's."
+
+[[stage]]
+id = "browse"
+name = "Browse"
+does = "See the organization's modules, read their .proto files at any commit or label, follow their history, and copy install lines."
+
+[[stage]]
+id = "extras"
+name = "Starter extras"
+does = "Agent connections and the starter's welcome page, which are still here."
+
+[[journey]]
+id = "publish-a-module"
+name = "Publish a module"
+steps = ["registry-tokens", "registry-access", "push", "modules", "module-files"]
+
+[[journey]]
+id = "install-an-sdk"
+name = "Install a module's SDK"
+steps = ["registry-tokens", "module-install", "sdks"]
+
+[[journey]]
+id = "use-with-an-agent"
+name = "Use the app with your agent"
+steps = ["agents"]
+
+[[feature]]
+id = "registry-tokens"
+stage = "access"
+name = "Registry tokens"
+story = "Make a token that the buf CLI or CI uses to reach the registry, and revoke it when you're done."
+summary = "An owner or member of the organization, signed in, makes a named read or write token on /tokens and sees it just once. Owners can also make admin and bot tokens. Tokens made on the page expire after 90 days, and you can revoke them."
+ways = [{ kind = "page", how = "“Tokens” in the top bar, /tokens" }, { kind = "button", how = "“Make token” under “Your tokens”" }]
+try = [
+  { do = "Name a token, choose “write: push” and click “Make token”", see = "The new token, with “Copy this token now. It won’t be shown again.”" },
+  { do = "Click “Revoke” beside a token", see = "The token's row says “Revoked”" },
+]
+gotchas = ["The token is shown only once. Only its hash is kept, so a lost token can't be recovered: make a new one."]
+
+[[feature.part]]
+id = "registry-tokens.make"
+name = "An owner or member of the organization makes a read or write token and sees their tokens listed"
+
+[[feature.part]]
+id = "registry-tokens.shown-once"
+name = "A new token is shown once, when it's made"
+
+[[feature.part]]
+id = "registry-tokens.owner-only"
+name = "Only an owner can make admin or bot tokens"
+
+[[feature.part]]
+id = "registry-tokens.revoke"
+name = "A revoked token stops working"
+
+[[feature.part]]
+id = "registry-tokens.expiry"
+name = "A token made on the Tokens page expires after 90 days"
+
+[[feature]]
+id = "registry-access"
+stage = "publish"
+name = "Log in from the buf CLI"
+story = "Log in to the registry with the stock buf CLI, by approving it in the browser or pasting a token."
+summary = "`buf registry login <host>` opens /device with a code. Approve it there, and that terminal gets a 90-day token in your name: write, or admin for an owner. `--prompt` takes a pasted token instead. `buf registry whoami` names the token's person or bot, and the registry API answers only calls with a valid token."
+ways = [{ kind = "command", how = "buf registry login <host> (or --prompt), then buf registry whoami" }, { kind = "page", how = "/device?code=XXXX-XXXX, which buf registry login opens" }]
+try = [
+  { do = "Run buf registry login <host>, then click “Approve” on the page it opens", see = "“Approved”, and the CLI says you're logged in" },
+  { do = "Click “Decline” instead", see = "“Declined”, and the CLI gets no token" },
+  { do = "Run buf registry whoami", see = "Your name, or bot-… for a bot token" },
+]
+gotchas = ["The registry API isn't behind the app's sign-in. It refuses any call that has no valid, unexpired, unrevoked token.", "A sign-in code lasts 10 minutes and works once. After that, run buf registry login again."]
+
+[[feature.part]]
+id = "registry-access.device-flow"
+name = "buf registry login's device flow answers the CLI in OAuth's own shape"
+
+[[feature.part]]
+id = "registry-access.device-approve"
+name = "Approving the code on /device gives that terminal a token in your name: write, or admin for an owner"
+
+[[feature.part]]
+id = "registry-access.device-decline"
+name = "Declining the code, or letting it expire, gives that terminal no token"
+
+[[feature.part]]
+id = "registry-access.token-required"
+name = "The registry API returns 401 for push, module lookup and whoami calls without a token"
+
+[[feature.part]]
+id = "registry-access.whoami"
+name = "whoami names the token's person, or a bot"
+
+[[feature.part]]
+id = "registry-access.scope"
+name = "A token can do only what its scope allows: read, write or admin"
+
+[[feature.part]]
+id = "registry-access.own-org"
+name = "A token sees only its own organization; any other owner is not found"
+
+[[feature]]
+id = "push"
+stage = "publish"
+name = "Push modules"
+story = "Push protobuf modules with buf push, and create new ones with buf push --create."
+summary = "A write token pushes a module's .proto files as a commit, and its default label (and any named labels) moves to that commit. An admin token can create a module as part of the push. Imports must resolve to modules in the push or to commits already on the registry."
+ways = [{ kind = "command", how = "buf push (or buf push --create) in a module named <host>/<owner>/<module> in buf.yaml" }]
+try = [
+  { do = "Run buf push --create with an admin token on a new module", see = "The module and its first commit" },
+  { do = "Run buf push again with no changes", see = "The same commit, and no new one" },
+]
+gotchas = ["A push needs a write token, and creating a module needs an admin token.", "An import the registry can't find refuses the whole push."]
+
+[[feature.part]]
+id = "push.create"
+name = "buf push --create makes a module that doesn't exist yet"
+
+[[feature.part]]
+id = "push.commit"
+name = "A push makes one commit per module for a new digest and reuses the commit for a digest already pushed"
+
+[[feature.part]]
+id = "push.labels"
+name = "The default label, and any named labels, move to the pushed commit"
+
+[[feature.part]]
+id = "push.dependencies"
+name = "Imports resolve to modules in the push or on the registry, and a missing one refuses it"
+
+[[feature]]
+id = "sdks"
+stage = "install"
+name = "SDK packages"
+story = "Install a module's generated Python or npm SDK with pip, uv, npm or yarn, changing only the host from buf.build."
+summary = "Each new commit gets Python (protobuf, .pyi, gRPC) and npm (@bufbuild/es) packages, named and versioned as on buf.build. The Python index is at /gen/python and the npm registry at /gen/npm/v1. Every request needs a registry token, and an admin token can copy existing buf.build versions byte for byte."
+ways = [{ kind = "url", how = "<host>/gen/python as pip's or uv's index URL, with the registry token as the password" }, { kind = "url", how = "<host>/gen/npm/v1 as the @buf scope's npm registry, with the registry token as its auth token" }, { kind = "background", how = "After a push, the worker builds each new commit's packages" }]
+try = [
+  { do = "pip install <owner>-<module>-protocolbuffers-python --index-url https://x:<token>@<host>/gen/python", see = "The package installs, with the version the registry built for the latest commit" },
+  { do = "yarn add @buf/<owner>_<module>.bufbuild_es, with the @buf scope's npmRegistryServer at <host>/gen/npm/v1 and the token as npmAuthToken", see = "The package installs, with the version the registry built for the latest commit" },
+  { do = "Open <host>/gen/python/<owner>-<module>-protocolbuffers-python/ with no token", see = "401" },
+]
+gotchas = ["A push's packages are built a few moments after it, not during it.", "Every request needs a registry token: Basic (any user name, the token as the password) for pip and uv, or Bearer for npm and yarn."]
+
+[[feature.part]]
+id = "sdks.token-required"
+name = "The Python package index and Python package copy endpoint refuse a caller with no token"
+
+[[feature.part]]
+id = "sdks.built-on-push"
+name = "Each new commit gets its Python and npm packages built after the push"
+
+[[feature.part]]
+id = "sdks.python"
+name = "pip and uv install Python packages named and versioned as on buf.build"
+
+[[feature.part]]
+id = "sdks.npm"
+name = "npm and yarn install @buf packages named and versioned as on buf.build"
+
+[[feature.part]]
+id = "sdks.copy"
+name = "An admin token copies an existing buf.build package version byte for byte"
+
+[[feature.part]]
+id = "sdks.npm-token-required"
+name = "The npm package metadata and tarball endpoints refuse a caller with no token"
+
+[[feature.part]]
+id = "sdks.unknown-package-path"
+name = "An unrecognized package path returns 404 instead of a web page"
+
+[[feature.part]]
+id = "sdks.npm-tags"
+name = "npm dist-tags let consumers select generated packages by commit or label"
+
+[[feature]]
+id = "modules"
+stage = "browse"
+name = "Module list"
+story = "See every module in the organization and what was pushed to it last."
+summary = "The home page lists each module with its default label, its latest commit, how many .proto files and commits it has, and when it was last pushed, with a filter box."
+ways = [{ kind = "page", how = "“Modules” on the home page, /" }]
+try = [{ do = "Open the home page after a push", see = "The module, its label, latest commit, file and commit counts, and when it was pushed" }, { do = "Type part of a module's name in “Filter modules”", see = "Only the modules that match" }]
+
+[[feature.part]]
+id = "modules.list"
+name = "Each module shows its default label's latest commit, files, commits and push time"
+
+[[feature.part]]
+id = "modules.filter"
+name = "The filter box narrows the list to matching module names"
+
+[[feature]]
+id = "module-files"
+stage = "browse"
+name = "Module files"
+story = "Read a module's .proto files at its latest commit, or at any commit or label."
+summary = "A module's page opens on its files at the default label: a folder tree and the file's source with highlighting and line numbers. Each line links to itself (#L12). Any commit or label has its own address, and the commit card names what the module depends on, linked."
+ways = [{ kind = "page", how = "/<owner>/<module>, and /<owner>/<module>/commits/<commit or label>/files/<path>" }]
+try = [
+  { do = "Open a module from the home page and click a .proto file in the tree", see = "The file's source with line numbers" },
+  { do = "Click a line number, then reload", see = "The page opens on that line, highlighted" },
+  { do = "Click a label above the tabs", see = "The files at that label's commit" },
+]
+
+[[feature.part]]
+id = "module-files.source"
+name = "A module's .proto files show at any commit or label, with line links"
+
+[[feature.part]]
+id = "module-files.dependencies"
+name = "A commit names the modules it depends on, linked to their commits"
+
+[[feature]]
+id = "module-history"
+stage = "browse"
+name = "Module history"
+story = "See a module's recent commits, newest first, with their labels."
+summary = "The Commits tab lists up to 200 commits: when, by whom, how many files, their labels, and a link to the source commit when the push named one. When SDKs are ready, you can copy the Python gRPC and npm version pins for each commit."
+ways = [{ kind = "page", how = "The “Commits” tab, /<owner>/<module>/history" }]
+try = [{ do = "Open the Commits tab after two pushes", see = "Both commits, newest first, with main on the latest" }]
+
+[[feature.part]]
+id = "module-history.list"
+name = "A module's commits are listed newest first, with their labels"
+
+[[feature.part]]
+id = "module-history.sdk-pins"
+name = "Each commit shows copyable Python gRPC and npm pins once those packages are ready"
+
+[[feature]]
+id = "module-install"
+stage = "install"
+name = "Install lines"
+story = "Copy the lines to name a module in buf.yaml or install its SDK."
+summary = "The Install tab gives copyable buf.yaml, uv, pip and yarn lines for this registry's host. It starts at the default label's commit when available, lets you pick another recent commit, and lists any package versions copied from buf.build separately."
+gotchas = ["The buf.yaml snippet names the module for publishing. The registry does not serve schema downloads for buf dep update."]
+ways = [{ kind = "page", how = "The “Install” tab, /<owner>/<module>/install" }]
+try = [{ do = "Open the Install tab and click “Copy” on the uv lines", see = "“Copied”, with the index URL and the latest package version" }]
+
+[[feature.part]]
+id = "module-install.lines"
+name = "The Install tab shows copyable lines and the packages for the default commit"
+
+[[feature.part]]
+id = "module-install.choose-commit"
+name = "Picking another commit shows its package versions and install lines"
+
+[[feature.part]]
+id = "module-install.copied-versions"
+name = "The Install tab lists versions copied from buf.build separately from generated ones"
+
+[[feature]]
+id = "agents"
+stage = "extras"
+name = "Agents"
+story = "Connect your own AI agent to the app, so it can act as you once you've said yes."
+summary = "On /agents, a person copies the app's MCP address into Claude, ChatGPT, Codex or Cursor. They say yes once, choosing read-only or read-and-act, and approve each call that can't be undone. They can see and revoke their agents. Owners can also see everyone's agents and block tools."
+ways = [{ kind = "page", how = "/agents" }, { kind = "url", how = "The app's /mcp address, added to an agent as an MCP connector" }]
+try = [{ do = "Open /agents and copy the MCP address", see = "The address, how to add it to each agent, and your connected agents" }]
+gotchas = ["An agent can list modules, but only a person can make or revoke registry tokens."]
+
+[[feature.part]]
+id = "agents.consent"
+name = "An agent connects only after its person says yes"
+
+[[feature.part]]
+id = "agents.approve"
+name = "A call that can't be undone waits for its person's approval"
+
+[[feature.part]]
+id = "agents.revoke"
+name = "A person can revoke their agents, and an owner can revoke anyone's"
+
+[[feature.part]]
+id = "agents.block-tools"
+name = "An owner can block a tool for every agent"
+
+[[feature]]
+id = "landing"
+stage = "access"
+name = "Plain signed-out page and coding-agent guide"
+story = "See whose registry this is and sign in, or hand /agents.md to a coding agent."
+summary = "Signed-out visitors to / see a plain page: the registry's name, a Sign in button, and a link to /agents.md. Nothing else: no marketing, pricing or deploy button. GET /agents.md serves a public Markdown guide for coding agents. Signed-in owners and members still see the modules list at /."
+ways = [{ kind = "page", how = "/ when signed out" }, { kind = "url", how = "GET /agents.md (text/markdown)" }]
+try = [
+  { do = "Open / while signed out", see = "The registry's name, Sign in, and a link to /agents.md" },
+  { do = "Fetch /agents.md while signed out", see = "200 text/markdown with deployment, buf push, and SDK install steps" },
+]
+
+[[feature.part]]
+id = "landing.public"
+name = "A signed-out visit to / answers 200 with the plain page instead of bouncing to sign-in"
+
+[[feature.part]]
+id = "landing.sign-in"
+name = "The plain page's Sign in goes to agent.cloud's sign-in"
+
+[[feature.part]]
+id = "landing.agents-md"
+name = "GET /agents.md answers 200 without sign-in"
+
+[[feature]]
+id = "sign-in"
+stage = "underneath"
+name = "Sign-in"
+story = "Sign in with agent.cloud on the registry's own pages; only the organization's owners and members get in."
+summary = "Signed-out visits to / see a plain page (the registry's name, Sign in, and /agents.md), while signed-out visits to any registry page (/tokens, /device, /<owner>/<module>) go straight to agent.cloud's sign-in (Google or an email link), before any page shows, and back to the page they were on. The registry pages and their API answer only an owner or member of the organization, or an address in REGISTRY_ADMINS, which counts as an owner. The buf CLI and package managers use registry tokens instead."
+ways = [{ kind = "page", how = "Sign in on /, or any registry page such as /tokens or /device when signed out" }]
+try = [
+  { do = "Open /tokens while signed out", see = "agent.cloud's sign-in, then the Tokens page" },
+  { do = "Sign in as someone outside the organization", see = "“No access to this registry”" },
+]
+
+[[feature.part]]
+id = "sign-in.required"
+name = "The registry pages' API answers no one who isn't signed in"
+
+[[feature.part]]
+id = "sign-in.no-empty-page"
+name = "Signed-out visits to the Tokens and module pages redirect before serving a page"
+
+[[feature.part]]
+id = "sign-in.members-only"
+name = "Someone signed in who isn't an owner or member of the organization is refused"
+
+[[feature]]
+id = "pages"
+stage = "underneath"
+name = "Pages and addresses"
+story = "Every page reloads at its own address, and an address that isn't a page says so."
+summary = "Each page (/, /tokens, /device, /<owner>/<module> and below, /agents, /welcome) loads straight from its address, including on a reload. Admin-looking addresses (/admin, /internal, /debug, /_debug, /manage, /dashboard) answer 404 “No such page.”, not the app."
+ways = [{ kind = "url", how = "Any page's address, such as /tokens" }]
+try = [
+  { do = "Open /admin", see = "A 404: “No such page.”" },
+  { do = "Reload /tokens", see = "The Tokens page" },
+]
+
+[[feature.part]]
+id = "pages.no-admin-pages"
+name = "Admin-looking addresses answer 404, not the app's page"
+
+[[feature]]
+id = "welcome"
+stage = "extras"
+name = "Welcome page"
+story = "See where the app runs and what is working."
+summary = "The starter's welcome page, now at /welcome. It says where the app runs, what's running, and whether it has been released."
+ways = [{ kind = "page", how = "/welcome" }]
+
+[[feature.part]]
+id = "welcome.facts"
+name = "The page says truthfully where the app runs and whether it's released"
+
+[[feature]]
+id = "registry-usage"
+stage = "underneath"
+name = "Registry usage"
+story = "See how much the registry stores so you can plan capacity."
+summary = "A caller with an admin registry token can see database size and row counts, counts and sizes for stored proto files and SDK packages, and commit counts by module."
+ways = [{ kind = "url", how = "GET /gen/usage with an admin registry token" }]
+
+[[feature.part]]
+id = "registry-usage.capacity"
+name = "A usage report shows database and file storage totals and commit activity"
+
+[[feature]]
+id = "registry-parity"
+stage = "underneath"
+name = "Compare with buf.build"
+story = "See whether schemas and generated SDK code match buf.build while moving registries."
+summary = "When configured with a buf.build token, the registry compares its default-label schema digests with buf.build's main and compares generated Python, gRPC and npm code for matching modules. It stores the daily report and can email it to a configured recipient or to registry owners. An admin registry token can read recent reports or rerun the comparison."
+ways = [{ kind = "url", how = "GET /gen/parity for recent reports or POST /gen/parity/run to rerun, with an admin registry token" }, { kind = "email", how = "Daily comparison to the configured recipient, or to registry owners if none is set" }]
+gotchas = ["The comparison ignores version metadata that differs between registries. It does not run automatically without a buf.build token."]
+
+[[feature.part]]
+id = "registry-parity.compare"
+name = "Compare schema digests and, where they match, generated code against buf.build"
+
+[[feature.part]]
+id = "registry-parity.history"
+name = "An admin registry token can read reports or rerun today's comparison"
+
+[[feature.part]]
+id = "registry-parity.email"
+name = "When configured, the daily comparison sends an email report"

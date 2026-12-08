@@ -1,0 +1,14 @@
+[project]
+name = "hello-registry"
+version = "0.1.0"
+requires-python = ">=3.10"
+# Replace <your-app> with your copy's app name. grpc-python brings in protocolbuffers-python and protocolbuffers-pyi.
+dependencies = ["<your-app>-hello-grpc-python"]
+
+[tool.uv]
+package = false
+
+# uv sends the token from ~/.netrc, which `buf registry login` writes.
+[[tool.uv.index]]
+name = "registry"
+url = "https://<your-app>.ac0.app/gen/python"

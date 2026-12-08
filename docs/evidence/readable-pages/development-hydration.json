@@ -1,0 +1,74 @@
+[
+  {
+    "path": "/",
+    "width": 1280,
+    "status": 200,
+    "before": {
+      "text": "protostash",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "protostash",
+      "title": "protostash"
+    },
+    "problems": [],
+    "screenshot": "devreact-home-1280.png",
+    "ok": true
+  },
+  {
+    "path": "/",
+    "width": 390,
+    "status": 200,
+    "before": {
+      "text": "protostash",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "protostash",
+      "title": "protostash"
+    },
+    "problems": [],
+    "screenshot": "devreact-home-390.png",
+    "ok": true
+  },
+  {
+    "path": "/nothing",
+    "width": 1280,
+    "status": 404,
+    "before": {
+      "text": "Page not found",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "Page not found",
+      "title": "Page not found · protostash"
+    },
+    "problems": [],
+    "screenshot": "devreact-404-1280.png",
+    "ok": true
+  },
+  {
+    "path": "/nothing",
+    "width": 390,
+    "status": 404,
+    "before": {
+      "text": "Page not found",
+      "prerendered": true,
+      "react": false
+    },
+    "after": {
+      "same": true,
+      "text": "Page not found",
+      "title": "Page not found · protostash"
+    },
+    "problems": [],
+    "screenshot": "devreact-404-390.png",
+    "ok": true
+  }
+]

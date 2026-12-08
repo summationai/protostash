@@ -1,0 +1,14 @@
+protostash
+Copyright (c) 2026 The protostash authors. Licensed under the MIT License (see LICENSE).
+
+This project includes third-party files under the Apache License, Version 2.0
+(see LICENSES/Apache-2.0.txt):
+
+- proto/buf/** : Protobuf definitions from Buf Technologies, Inc.
+  (github.com/bufbuild/registry-proto and github.com/bufbuild/protovalidate).
+  Copyright 2020-2026 Buf Technologies, Inc.
+- server/gen/buf/** : code generated from those definitions.
+
+Each of these files keeps its original copyright and license header. Buf and the
+Buf Schema Registry are trademarks of Buf Technologies, Inc.; this project is not
+affiliated with or endorsed by Buf Technologies.

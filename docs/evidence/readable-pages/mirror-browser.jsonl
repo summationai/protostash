@@ -1,0 +1,4 @@
+{"mode":"","exit":0,"result":{"ok":true,"h1":"protostash","signIn":1,"guide":1,"bad":[]}}
+{"mode":"","control":"wrong name, must exit 1","exit":1,"result":{"ok":false,"h1":"protostash","signIn":1,"guide":1,"bad":[]}}
+{"mode":"all","exit":0,"result":{"ok":true,"h1":"protostash","signIn":1,"guide":1,"bad":[]}}
+{"mode":"all","control":"wrong name, must exit 1","exit":1,"result":{"ok":false,"h1":"protostash","signIn":1,"guide":1,"bad":[]}}

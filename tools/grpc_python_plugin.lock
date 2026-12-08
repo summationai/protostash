@@ -1,0 +1,7 @@
+# tools/bin/grpc_python_plugin: buf.build's grpc/python plugin, built from bufbuild/plugins (tools/README.md).
+plugin    = "buf.build/grpc/python"
+version   = "v1.85.2"
+recipe    = "https://github.com/bufbuild/plugins/tree/61f36a25c37a78372264b0a2e23e8a90e594ccf5/plugins/grpc/python/v1.85.2"
+platform  = "linux/amd64, glibc >= 2.38 (Debian 13)"
+sha256    = "1fa4b3928148d35305a7efbf43986702ee5cb262641ed4953e65b64241653907"
+built     = "2026-11-18, an x86-64 Linux machine, docker buildx"

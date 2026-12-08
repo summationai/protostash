@@ -1,0 +1,8 @@
+{
+  "name": "bsr-toolchain-es",
+  "private": true,
+  "description": "protoc-gen-es, pinned to the version buf.build's bufbuild/es plugin uses, kept apart from the app's own dependencies",
+  "dependencies": {
+    "@bufbuild/protoc-gen-es": "2.17.0"
+  }
+}
