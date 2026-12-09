@@ -4,9 +4,8 @@
 // yarn's npmAuthToken). Downloads redirect to a signed storage URL that lasts 5 minutes.
 import { createHash } from 'node:crypto';
 import type { Context, Hono } from 'hono';
-import type { PoolClient } from 'pg';
 import type { Env } from '../auth.ts';
-import { pool } from '../db.ts';
+import { pool, tx } from '../db.ts';
 import type { Job } from '../jobs.ts';
 import { log } from '../log.ts';
 import * as storage from '../storage.ts';
@@ -22,24 +21,39 @@ const storageKey = (b: Built) => `sdk/${b.registry}/${b.name.replace('/', '__')}
 
 // A stored package is never replaced: consumers' lockfiles hold its hashes, so the same name and version must always be
 // the same bytes. A package that's already there (a re-run job, a backfill, a copy of a version we built) is left as
-// it is, its file included. Returns whether this call stored it.
-async function save(db: PoolClient | typeof pool, orgId: string, b: Built, plugin: string, module: string, commitId: string | null, source: 'generated' | 'copied'): Promise<boolean> {
-  const there = await db.query('SELECT 1 FROM sdk_packages WHERE org_id = $1 AND registry = $2 AND name = $3 AND version = $4', [orgId, b.registry, b.name, b.version]);
-  if (there.rowCount) return false;
-  await storage.put(storageKey(b), b.body, b.registry === 'python' ? 'application/zip' : 'application/gzip');
-  const { rowCount } = await db.query(
-    `INSERT INTO sdk_packages (org_id, registry, name, version, filename, plugin, module, commit_id, sha256, sha1, sha512, size, storage_key, requires_python, manifest, source)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-     ON CONFLICT (org_id, registry, name, version) DO NOTHING`,
-    [orgId, b.registry, b.name, b.version, b.filename, plugin, module, commitId, digest('sha256', b.body), digest('sha1', b.body), digest('sha512', b.body),
-      b.body.length, storageKey(b), b.requiresPython ?? null, b.manifest ? JSON.stringify(b.manifest) : null, source]);
-  return Boolean(rowCount);
+// it is, its file included. Savers of one name and version take turns (a lock held by the transaction, so it ends with
+// it, a lost connection included): two at once (the web's run and the worker's after a lease ran out, two copies) can't
+// both find it missing and leave the file from one beside the row from the other. Returns whether this call stored it.
+export async function save(orgId: string, b: Built, plugin: string, module: string, commitId: string | null, source: 'generated' | 'copied'): Promise<boolean> {
+  return tx(async (db) => {
+    // The upload can take a while: a connection lost meanwhile fails this save instead of the process.
+    const lost = (e: Error) => log.warn('database connection lost while saving a package', { error: e.message });
+    db.on('error', lost);
+    try {
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`sdk-package:${orgId}:${b.registry}:${b.name}:${b.version}`]);
+      const there = await db.query('SELECT 1 FROM sdk_packages WHERE org_id = $1 AND registry = $2 AND name = $3 AND version = $4', [orgId, b.registry, b.name, b.version]);
+      if (there.rowCount) return false;
+      await storage.put(storageKey(b), b.body, b.registry === 'python' ? 'application/zip' : 'application/gzip');
+      const { rowCount } = await db.query(
+        `INSERT INTO sdk_packages (org_id, registry, name, version, filename, plugin, module, commit_id, sha256, sha1, sha512, size, storage_key, requires_python, manifest, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+         ON CONFLICT (org_id, registry, name, version) DO NOTHING`,
+        [orgId, b.registry, b.name, b.version, b.filename, plugin, module, commitId, digest('sha256', b.body), digest('sha1', b.body), digest('sha512', b.body),
+          b.body.length, storageKey(b), b.requiresPython ?? null, b.manifest ? JSON.stringify(b.manifest) : null, source]);
+      return Boolean(rowCount);
+    } finally {
+      db.off('error', lost);
+    }
+  });
 }
 
 // A commit has a set when it has that set's Python package (every set builds protocolbuffers/python, and every module
-// with a .proto file gets one). The backfill query below asks the same question in SQL.
+// with a .proto file gets one). buildSdks saves it last of its set, so a build that fails part way leaves the set
+// missing and its next run fills in the rest. The backfill query below asks the same question in SQL.
 const MARKER = 'protocolbuffers/python' as const;
 const setMarker = (set: SdkSet) => versionPrefix(set, MARKER);
+// The order a set's packages are saved in: the marker last, so only a set whose every package is stored counts as built.
+export const markerLast = <T extends { plugin: string }>(built: T[]) => [...built].sort((x, y) => Number(x.plugin === MARKER) - Number(y.plugin === MARKER));
 export async function missingSets(commitId: string): Promise<SdkSet[]> {
   const { rows } = await pool.query<{ version: string }>(`SELECT version FROM sdk_packages WHERE commit_id = $1 AND plugin = $2`, [commitId, MARKER]);
   return SETS.filter((set) => !rows.some((r) => r.version.startsWith(setMarker(set))));
@@ -69,9 +83,9 @@ export async function buildSdks(job: Job) {
   };
   for (const set of sets) {
     const generated = await generate(own, depFilesByModule.flatMap((d) => d.files), set, rewrites);
-    const built = build(target, generated, set);
+    const built = markerLast(build(target, generated, set));
     const stored: string[] = [];
-    for (const b of built) if (await save(pool, c.org_id, b, b.plugin, c.module, c.id, 'generated')) stored.push(`${b.name}@${b.version}`);
+    for (const b of built) if (await save(c.org_id, b, b.plugin, c.module, c.id, 'generated')) stored.push(`${b.name}@${b.version}`);
     log.info('built sdk packages', { commit: c.id, module: c.module, set: set.id, packages: stored });
   }
 }
@@ -173,7 +187,7 @@ export function sdkRoutes(app: Hono<Env>) {
     const file = c.req.param('file');
     try {
       const b = c.req.param('registry') === 'python' ? fromWheel(file, body) : fromTarball(file, body);
-      await save(pool, w.orgId, b.built, b.plugin, b.module, null, 'copied');
+      await save(w.orgId, b.built, b.plugin, b.module, null, 'copied');
       return c.json({ name: b.built.name, version: b.built.version }, 201);
     } catch (e) {
       return c.json({ error: { code: 'invalid', message: (e as Error).message } }, 400);

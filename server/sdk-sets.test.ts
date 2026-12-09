@@ -4,7 +4,9 @@
 // the image's toolchain, which the mirror proof exercises.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { after, test } from 'node:test';
 
 const db = `bsr_sdk_sets_${process.pid}`;
@@ -17,9 +19,10 @@ process.env.DATABASE_URL = pg ? `postgres://localhost/${db}` : 'postgres://test@
 const skip = !pg && 'no local Postgres (createdb failed)';
 
 const { pool } = await import('./db.ts');
-const { missingSets, queueMissingSdks } = await import('./registry/sdk.ts');
+const { markerLast, missingSets, queueMissingSdks, save } = await import('./registry/sdk.ts');
 const { SETS } = await import('./registry/toolchain.ts');
 const { pythonName, pythonVersion } = await import('./registry/packages.ts');
+type Built = import('./registry/packages.ts').Built;
 after(async () => { await pool.end(); spawnSync('dropdb', ['--if-exists', '--force', db]); });
 
 const commit = async (module: string) => {
@@ -62,4 +65,71 @@ test('a commit with every set is left alone; one missing a set is queued once, f
   await stored(old, protobuf6!, 'protocolbuffers/python');
   assert.equal(await queueMissingSdks(), 2, 'once a set is stored the commit is complete; the others are queued again');
   assert.ok(!(await queued()).includes(old.id));
+});
+
+test('a set is saved with its Python package last, so a build that stops part way leaves the set missing', () => {
+  const plugins = ['protocolbuffers/python', 'protocolbuffers/pyi', 'grpc/python', 'bufbuild/es'].map((plugin) => ({ plugin }));
+  assert.deepEqual(markerLast(plugins).map((p) => p.plugin), ['protocolbuffers/pyi', 'grpc/python', 'bufbuild/es', 'protocolbuffers/python']);
+});
+
+// Two savers of one name and version at once (the web's run and the worker's after a lease ran out, or two copies) with
+// different bytes: one stores, the other leaves it alone, and the file in the bucket is the one the row's hashes name.
+test('two saves of one version at once store one package, its file matching its row', { skip }, async (t) => {
+  const files = new Map<string, Buffer>();
+  let puts = 0;
+  const bucket = createServer((req, res) => {
+    const parts: Buffer[] = [];
+    req.on('data', (b: Buffer) => parts.push(b));
+    req.on('end', () => {
+      if (req.method !== 'PUT') { res.writeHead(404).end(); return; }
+      const first = puts++ === 0; // the first upload is slow, so without turns the second would find the row missing too
+      setTimeout(() => { files.set(decodeURIComponent(req.url!.split('?')[0]!), Buffer.concat(parts)); res.writeHead(200, { ETag: '"x"' }).end(); }, first ? 300 : 0);
+    });
+  });
+  await new Promise<void>((resolve) => bucket.listen(0, '127.0.0.1', resolve));
+  t.after(() => { bucket.close(); bucket.closeAllConnections(); });
+  const saved = { ...process.env };
+  t.after(() => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); });
+  Object.assign(process.env, { AGC_STORAGE_ENDPOINT: `http://127.0.0.1:${(bucket.address() as { port: number }).port}`, AGC_STORAGE_BUCKET: 'b',
+    AGC_STORAGE_REGION: 'auto', AGC_STORAGE_ACCESS_KEY_ID: 'k', AGC_STORAGE_SECRET_ACCESS_KEY: 's' });
+
+  const c = await commit('raced');
+  const name = pythonName(c.org.name, c.module, 'protocolbuffers/python'), version = pythonVersion('protocolbuffers/python', c.created_at, c.id);
+  const pkg = (body: string): Built => ({ registry: 'python' as const, name, version, filename: `${name.replaceAll('-', '_')}-${version}-py3-none-any.whl`, body: Buffer.from(body) });
+  const results = await Promise.all([
+    save(c.org.id, pkg('first bytes'), 'protocolbuffers/python', c.module, c.id, 'generated'),
+    save(c.org.id, pkg('second bytes'), 'protocolbuffers/python', c.module, c.id, 'generated'),
+  ]);
+  assert.deepEqual(results.sort(), [false, true], 'exactly one save stores it');
+  assert.equal(puts, 1, 'the other never uploads');
+  const rows = (await pool.query<{ sha256: Buffer; storage_key: string }>('SELECT sha256, storage_key FROM sdk_packages WHERE name = $1 AND version = $2', [name, version])).rows;
+  assert.equal(rows.length, 1);
+  const file = [...files.entries()].find(([k]) => k.endsWith(rows[0]!.storage_key))?.[1];
+  assert.ok(file, 'the file is in the bucket');
+  assert.ok(createHash('sha256').update(file).digest().equals(rows[0]!.sha256), "the bucket's file is the one the row's sha256 names");
+});
+
+// A save whose upload fails stores nothing and leaves the version free: the next save of it stores the package.
+test('a save that fails part way holds nothing back', { skip }, async (t) => {
+  let refuse = true;
+  const bucket = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      if (refuse) { refuse = false; res.writeHead(500, { 'Content-Type': 'application/xml' }).end('<Error><Code>InternalError</Code><Message>try again</Message></Error>'); return; }
+      res.writeHead(200, { ETag: '"x"' }).end();
+    });
+  });
+  await new Promise<void>((resolve) => bucket.listen(0, '127.0.0.1', resolve));
+  t.after(() => { bucket.close(); bucket.closeAllConnections(); });
+  const saved = { ...process.env };
+  t.after(() => { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); });
+  Object.assign(process.env, { AGC_STORAGE_ENDPOINT: `http://127.0.0.1:${(bucket.address() as { port: number }).port}`, AGC_STORAGE_BUCKET: 'b',
+    AGC_STORAGE_REGION: 'auto', AGC_STORAGE_ACCESS_KEY_ID: 'k', AGC_STORAGE_SECRET_ACCESS_KEY: 's', AWS_MAX_ATTEMPTS: '1' });
+
+  const c = await commit('retried');
+  const name = pythonName(c.org.name, c.module, 'protocolbuffers/python'), version = pythonVersion('protocolbuffers/python', c.created_at, c.id);
+  const pkg: Built = { registry: 'python', name, version, filename: `${name.replaceAll('-', '_')}-${version}-py3-none-any.whl`, body: Buffer.from('bytes') };
+  await assert.rejects(save(c.org.id, pkg, 'protocolbuffers/python', c.module, c.id, 'generated'));
+  assert.equal((await pool.query('SELECT 1 FROM sdk_packages WHERE name = $1', [name])).rowCount, 0, 'nothing stored');
+  assert.equal(await save(c.org.id, pkg, 'protocolbuffers/python', c.module, c.id, 'generated'), true, 'the next save stores it');
 });
