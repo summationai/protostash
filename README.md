@@ -64,7 +64,9 @@ npmScopes:
 ```
 
 Every commit gets packages for `protocolbuffers/python`, `protocolbuffers/pyi`, `grpc/python` and `bufbuild/es`, built
-by the worker after the push.
+by the worker after the push. Python packages come in two plugin versions: the latest (v36.2 / gRPC v1.85.2, for
+protobuf 7) and v33.5 / gRPC v1.78.1 for projects on protobuf 6. Pin the gRPC package `<1.79` (or the Python package `<34`) to get the
+second; each package requires its own runtime and sibling versions, so the two are never mixed.
 
 Moving from buf.build:
 

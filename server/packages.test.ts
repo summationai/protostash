@@ -10,14 +10,14 @@
 //    byte for byte on the earlier fixtures. Rebuilding each package from its own code must give the same bytes.
 //
 // Neither compares with buf.build itself: these modules were never pushed there. Rebuild the fixtures with
-// scripts/sdk-fixtures.ts when the toolchain or PLUGINS changes.
+// scripts/sdk-fixtures.ts when the toolchain or SETS changes.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { test } from 'node:test';
 import { tarball, unzip, untar, wheel, type Target } from './registry/packages.ts';
-import type { Plugin } from './registry/toolchain.ts';
+import { SETS, type Plugin, type SdkSet } from './registry/toolchain.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`../test/fixtures/sdk/${name}`, import.meta.url));
 const host = 'registry.example.test';
@@ -25,19 +25,24 @@ const common: Target = { owner: 'acme', module: 'common', commitId: '0b5e2a1c9d4
 const orders: Target = { owner: 'acme', module: 'orders', commitId: '7c1d3e5f2a4b4c6d8e0f1a2b3c4d5e6f', createdAt: new Date('2026-11-03T14:20:45Z'),
   deps: [{ module: 'common', commitId: common.commitId, createdAt: common.createdAt }], host };
 
-const PY = '36.2.0.1', GRPC = '1.85.2.1';
 const C = '20261102101530', O = '20261103142045';
-// What each wheel requires: its runtime, the same plugin's package for each dependency (~= that commit's time), and
-// the sibling plugin's package it builds on (>= its own commit's time). Sorted, as buf.build lists them.
-const WHEELS: { t: Target; plugin: Plugin; version: string; requires: string[] }[] = [
-  { t: common, plugin: 'protocolbuffers/python', version: `${PY}.${C}+0b5e2a1c9d4f`, requires: [`acme-common-protocolbuffers-pyi>=${PY}.${C}`, 'protobuf>=3.20'] },
-  { t: common, plugin: 'protocolbuffers/pyi', version: `${PY}.${C}+0b5e2a1c9d4f`, requires: ['protobuf>=3.20', 'types-protobuf'] },
-  { t: common, plugin: 'grpc/python', version: `${GRPC}.${C}+0b5e2a1c9d4f`, requires: [`acme-common-protocolbuffers-python>=${PY}.${C}`, 'grpcio>=1.85.1'] },
-  { t: orders, plugin: 'protocolbuffers/python', version: `${PY}.${O}+7c1d3e5f2a4b`,
-    requires: [`acme-common-protocolbuffers-python~=${PY}.${C}`, `acme-orders-protocolbuffers-pyi>=${PY}.${O}`, 'protobuf>=3.20'] },
-  { t: orders, plugin: 'protocolbuffers/pyi', version: `${PY}.${O}+7c1d3e5f2a4b`, requires: [`acme-common-protocolbuffers-pyi~=${PY}.${C}`, 'protobuf>=3.20', 'types-protobuf'] },
-  { t: orders, plugin: 'grpc/python', version: `${GRPC}.${O}+7c1d3e5f2a4b`,
-    requires: [`acme-common-grpc-python~=${GRPC}.${C}`, `acme-orders-protocolbuffers-python>=${PY}.${O}`, 'grpcio>=1.85.1'] },
+const [CURRENT, PROTOBUF6] = SETS as [SdkSet, SdkSet];
+// What each wheel requires, all from its own plugin set: its runtime minimum (what the set's generated code checks at
+// import), the same plugin's package for each dependency (~= that commit's time), and the sibling plugin's package it
+// builds on (>= its own commit's time, < that plugin's next major). Sorted, as buf.build lists them.
+const wheels = (set: SdkSet, PY: string, GRPC: string, next: string, protobuf: string, grpcio: string) => [
+  { set, t: common, plugin: 'protocolbuffers/python' as Plugin, version: `${PY}.${C}+0b5e2a1c9d4f`, requires: [`acme-common-protocolbuffers-pyi<${next},>=${PY}.${C}`, `protobuf>=${protobuf}`] },
+  { set, t: common, plugin: 'protocolbuffers/pyi' as Plugin, version: `${PY}.${C}+0b5e2a1c9d4f`, requires: [`protobuf>=${protobuf}`, 'types-protobuf'] },
+  { set, t: common, plugin: 'grpc/python' as Plugin, version: `${GRPC}.${C}+0b5e2a1c9d4f`, requires: [`acme-common-protocolbuffers-python<${next},>=${PY}.${C}`, `grpcio>=${grpcio}`] },
+  { set, t: orders, plugin: 'protocolbuffers/python' as Plugin, version: `${PY}.${O}+7c1d3e5f2a4b`,
+    requires: [`acme-common-protocolbuffers-python~=${PY}.${C}`, `acme-orders-protocolbuffers-pyi<${next},>=${PY}.${O}`, `protobuf>=${protobuf}`] },
+  { set, t: orders, plugin: 'protocolbuffers/pyi' as Plugin, version: `${PY}.${O}+7c1d3e5f2a4b`, requires: [`acme-common-protocolbuffers-pyi~=${PY}.${C}`, `protobuf>=${protobuf}`, 'types-protobuf'] },
+  { set, t: orders, plugin: 'grpc/python' as Plugin, version: `${GRPC}.${O}+7c1d3e5f2a4b`,
+    requires: [`acme-common-grpc-python~=${GRPC}.${C}`, `acme-orders-protocolbuffers-python<${next},>=${PY}.${O}`, `grpcio>=${grpcio}`] },
+];
+const WHEELS = [
+  ...wheels(CURRENT, '36.2.0.1', '1.85.2.1', '37', '7.36.2', '1.85.1'),
+  ...wheels(PROTOBUF6, '33.5.0.1', '1.78.1.1', '34', '6.33.5', '1.78.1'),
 ];
 
 // URL-safe base64 with its '=' padding, as buf.build's RECORD files have it.
@@ -47,9 +52,10 @@ const code = (entries: { path: string; data: Buffer }[]) =>
 
 for (const w of WHEELS) {
   const name = `acme-${w.t.module}-${w.plugin.replace('/', '-')}`;
-  test(`wheel ${name}: the layout, and the snapshot rebuilt byte for byte`, () => {
-    const theirs = unzip(fixture(`${name}.whl`));
-    const ours = wheel(w.t, w.plugin, code(theirs));
+  const file = `${name}${w.set.id === 'current' ? '' : `.${w.set.id}`}.whl`;
+  test(`wheel ${name} (${w.set.id} set): the layout, and the snapshot rebuilt byte for byte`, () => {
+    const theirs = unzip(fixture(file));
+    const ours = wheel(w.t, w.plugin, code(theirs), w.set);
     const info = `${name.replaceAll('-', '_')}-${w.version}.dist-info`;
     assert.equal(ours.name, name);
     assert.equal(ours.version, w.version);

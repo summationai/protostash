@@ -12,7 +12,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { ModuleFile } from '../server/registry/digest.ts';
 import { build, npmName, type Target } from '../server/registry/packages.ts';
-import { generate, toolchainVersions } from '../server/registry/toolchain.ts';
+import { generate, SETS, toolchainVersions } from '../server/registry/toolchain.ts';
 
 const out = process.argv[2];
 if (!out) throw new Error('usage: node scripts/sdk-fixtures.ts <output folder>');
@@ -40,9 +40,10 @@ console.log(JSON.stringify(await toolchainVersions()));
 const commonFiles = load('common');
 // npm packages import common's files from common's own package, as the worker arranges for a dependency.
 const rewrites = commonFiles.filter((f) => f.path.endsWith('.proto')).map((f) => ({ proto: f.path, pkg: npmName('acme', 'common', 'bufbuild/es') }));
-for (const [t, own, deps, rw] of [[common, commonFiles, [], []], [orders, load('orders'), commonFiles, rewrites]] as const) {
-  for (const b of build(t, await generate(own, [...deps], undefined, [...rw]))) {
-    const file = `${t.owner}-${t.module}-${b.plugin.replace('/', '-')}.${b.registry === 'npm' ? 'tgz' : 'whl'}`;
+// The current set's files keep their names; another set's carry its id (acme-common-protocolbuffers-python.protobuf6.whl).
+for (const set of SETS) for (const [t, own, deps, rw] of [[common, commonFiles, [], []], [orders, load('orders'), commonFiles, rewrites]] as const) {
+  for (const b of build(t, await generate(own, [...deps], set, [...rw]), set)) {
+    const file = `${t.owner}-${t.module}-${b.plugin.replace('/', '-')}${set.id === 'current' ? '' : `.${set.id}`}.${b.registry === 'npm' ? 'tgz' : 'whl'}`;
     writeFileSync(join(out, file), b.body);
     console.log(file, `${b.name}@${b.version}`);
   }

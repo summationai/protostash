@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { log } from '../log.ts';
 import type { ModuleFile } from './digest.ts';
-import { generate, sha256, toolchainVersions } from './toolchain.ts';
+import { generate, SETS, sha256, toolchainVersions } from './toolchain.ts';
 
 async function load(root: string): Promise<ModuleFile[]> {
   const out: ModuleFile[] = [];
@@ -19,9 +19,12 @@ export async function selfTest() {
   log.info('toolchain', await toolchainVersions());
   const fixture = new URL('../../test/fixtures/b5/common/', import.meta.url).pathname;
   const started = Date.now();
-  const out = await generate(await load(fixture), []);
-  for (const [plugin, files] of Object.entries(out)) {
-    log.info('toolchain self-test', { plugin, files: Object.fromEntries(files.map((f) => [f.path, sha256(f.content)])) });
+  const files = await load(fixture);
+  for (const set of SETS) {
+    const out = await generate(files, [], set);
+    for (const [plugin, generated] of Object.entries(out)) {
+      log.info('toolchain self-test', { set: set.id, plugin, files: Object.fromEntries(generated.map((f) => [f.path, sha256(f.content)])) });
+    }
   }
   log.info('toolchain self-test done', { ms: Date.now() - started });
 }

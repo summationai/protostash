@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { crc32, deflateRawSync, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 import type { Generated, Plugin } from './toolchain.ts';
-import { PLUGINS } from './toolchain.ts';
+import { CURRENT, type PluginVersion, type SdkSet } from './toolchain.ts';
 
 export type Dep = { module: string; commitId: string; createdAt: Date };
 export type Target = { owner: string; module: string; commitId: string; createdAt: Date; deps: Dep[]; host: string };
@@ -16,11 +16,11 @@ export type Built = { registry: 'python' | 'npm'; name: string; version: string;
 export type NpmManifest = { name: string; version: string; dependencies?: Record<string, string>; peerDependencies?: Record<string, string> };
 
 // What each plugin's package needs at runtime, and which sibling plugin's package it builds on (bufbuild/plugins'
-// buf.plugin.yaml, registry.python.deps and deps).
-const PYTHON: Partial<Record<Plugin, { runtime: string[]; sibling?: Plugin }>> = {
-  'protocolbuffers/pyi': { runtime: ['protobuf>=3.20', 'types-protobuf'] },
-  'protocolbuffers/python': { runtime: ['protobuf>=3.20'], sibling: 'protocolbuffers/pyi' },
-  'grpc/python': { runtime: ['grpcio>=1.85.1'], sibling: 'protocolbuffers/python' },
+// buf.plugin.yaml, registry.python.deps and deps), with the minimum versions of the package's own set.
+const PYTHON: Partial<Record<Plugin, { runtime: (set: SdkSet) => string[]; sibling?: Plugin }>> = {
+  'protocolbuffers/pyi': { runtime: (set) => [`protobuf>=${set.runtime.protobuf}`, 'types-protobuf'] },
+  'protocolbuffers/python': { runtime: (set) => [`protobuf>=${set.runtime.protobuf}`], sibling: 'protocolbuffers/pyi' },
+  'grpc/python': { runtime: (set) => [`grpcio>=${set.runtime.grpcio}`], sibling: 'protocolbuffers/python' },
 };
 const NPM_PEERS: Partial<Record<Plugin, Record<string, string>>> = { 'bufbuild/es': { '@bufbuild/protobuf': '^2.17.0' } };
 const REQUIRES_PYTHON = '>=3.10';
@@ -31,9 +31,24 @@ const pluginOwner = (p: Plugin) => p.split('/') as [string, string];
 
 export const pythonName = (owner: string, module: string, plugin: Plugin) => { const [o, n] = pluginOwner(plugin); return `${owner}-${module}-${o}-${n}`; };
 export const npmName = (owner: string, module: string, plugin: Plugin) => { const [o, n] = pluginOwner(plugin); return `@buf/${owner}_${module}.${o}_${n}`; };
-const pyBase = (plugin: Plugin) => `${PLUGINS[plugin].version}.${PLUGINS[plugin].revision}`;
-export const pythonVersion = (plugin: Plugin, createdAt: Date, commitId: string) => `${pyBase(plugin)}.${stamp(createdAt)}+${short(commitId)}`;
-export const npmVersion = (plugin: Plugin, createdAt: Date, commitId: string) => `${PLUGINS[plugin].version}-${stamp(createdAt)}-${short(commitId)}.${PLUGINS[plugin].revision}`;
+// A set's version of one of its plugins (a set builds only the plugins it lists).
+export const pluginVersion = (set: SdkSet, plugin: Plugin): PluginVersion => {
+  const v = set.plugins[plugin];
+  if (!v) throw new Error(`plugin set ${set.id} has no ${plugin}`);
+  return v;
+};
+const pyBase = (v: PluginVersion) => `${v.version}.${v.revision}`;
+const nextMajor = (v: PluginVersion) => `${Number(v.version.split('.')[0]) + 1}`;
+export const pythonVersion = (plugin: Plugin, createdAt: Date, commitId: string, set: SdkSet = CURRENT) => `${pyBase(pluginVersion(set, plugin))}.${stamp(createdAt)}+${short(commitId)}`;
+export const npmVersion = (plugin: Plugin, createdAt: Date, commitId: string, set: SdkSet = CURRENT) => {
+  const v = pluginVersion(set, plugin);
+  return `${v.version}-${stamp(createdAt)}-${short(commitId)}.${v.revision}`;
+};
+// The version prefix every package of a set's plugin starts with, e.g. "33.5.0.1." (Python) or "2.17.0-" (npm).
+export const versionPrefix = (set: SdkSet, plugin: Plugin) => {
+  const v = pluginVersion(set, plugin);
+  return plugin === 'bufbuild/es' ? `${v.version}-` : `${pyBase(v)}.`;
+};
 
 // --- wheels -----------------------------------------------------------------------------------------------------------
 
@@ -68,14 +83,19 @@ export function zip(entries: { path: string; data: Buffer }[]): Buffer {
 // URL-safe base64 that keeps its '=' padding, as buf.build's RECORD files have it.
 const recordHash = (b: Buffer) => createHash('sha256').update(b).digest('base64').replaceAll('+', '-').replaceAll('/', '_');
 
-export function wheel(t: Target, plugin: Plugin, files: Generated[]): Built {
+// Every requirement stays inside the wheel's own set: its runtime minimum, each dependency module's package from the same
+// plugin version (~=), and the sibling package from the same set (>= its own commit's time, < the sibling plugin's next
+// major), so pinning one set's package can never pull in another set's.
+export function wheel(t: Target, plugin: Plugin, files: Generated[], set: SdkSet = CURRENT): Built {
   const spec = PYTHON[plugin]!;
   const name = pythonName(t.owner, t.module, plugin);
-  const version = pythonVersion(plugin, t.createdAt, t.commitId);
+  const version = pythonVersion(plugin, t.createdAt, t.commitId, set);
+  const own = pluginVersion(set, plugin);
+  const sibling = spec.sibling ? pluginVersion(set, spec.sibling) : null;
   const requires = [
-    ...spec.runtime,
-    ...t.deps.map((d) => `${pythonName(t.owner, d.module, plugin)}~=${pyBase(plugin)}.${stamp(d.createdAt)}`),
-    ...(spec.sibling ? [`${pythonName(t.owner, t.module, spec.sibling)}>=${pyBase(spec.sibling)}.${stamp(t.createdAt)}`] : []),
+    ...spec.runtime(set),
+    ...t.deps.map((d) => `${pythonName(t.owner, d.module, plugin)}~=${pyBase(own)}.${stamp(d.createdAt)}`),
+    ...(spec.sibling && sibling ? [`${pythonName(t.owner, t.module, spec.sibling)}<${nextMajor(sibling)},>=${pyBase(sibling)}.${stamp(t.createdAt)}`] : []),
   ].sort();
   const metadata = Buffer.from([
     'Metadata-Version: 2.4', `Name: ${name}`, `Version: ${version}`,
@@ -113,14 +133,15 @@ function tarHeader(path: string, size: number): Buffer {
   return h;
 }
 
-export function tarball(t: Target, plugin: Plugin, files: Generated[]): Built {
+export function tarball(t: Target, plugin: Plugin, files: Generated[], set: SdkSet = CURRENT): Built {
   const name = npmName(t.owner, t.module, plugin);
-  const version = npmVersion(plugin, t.createdAt, t.commitId);
-  const dependencies = Object.fromEntries(t.deps.map((d) => [npmName(t.owner, d.module, plugin), npmVersion(plugin, d.createdAt, d.commitId)]));
+  const version = npmVersion(plugin, t.createdAt, t.commitId, set);
+  const own = pluginVersion(set, plugin);
+  const dependencies = Object.fromEntries(t.deps.map((d) => [npmName(t.owner, d.module, plugin), npmVersion(plugin, d.createdAt, d.commitId, set)]));
   const manifest: NpmManifest = { name, version, ...(t.deps.length ? { dependencies } : {}), peerDependencies: NPM_PEERS[plugin] };
   const pkg = {
     type: 'module', name, version,
-    description: `This package contains generated code for the protobuf module ${t.host}/${t.owner}/${t.module}:${t.commitId.replaceAll('-', '')} when generated with the plugin buf.build/${plugin}:v${PLUGINS[plugin].version} revision:${PLUGINS[plugin].revision}`,
+    description: `This package contains generated code for the protobuf module ${t.host}/${t.owner}/${t.module}:${t.commitId.replaceAll('-', '')} when generated with the plugin buf.build/${plugin}:v${own.version} revision:${own.revision}`,
     ...(manifest.dependencies ? { dependencies: manifest.dependencies } : {}),
     peerDependencies: manifest.peerDependencies,
   };
@@ -136,9 +157,9 @@ export function tarball(t: Target, plugin: Plugin, files: Generated[]): Built {
   return { registry: 'npm', name, version, filename: `${name.split('/')[1]}-${version}.tgz`, body, manifest };
 }
 
-export function build(t: Target, generated: Partial<Record<Plugin, Generated[]>>): (Built & { plugin: Plugin })[] {
+export function build(t: Target, generated: Partial<Record<Plugin, Generated[]>>, set: SdkSet = CURRENT): (Built & { plugin: Plugin })[] {
   return (Object.entries(generated) as [Plugin, Generated[]][]).filter(([, files]) => files.length)
-    .map(([plugin, files]) => ({ plugin, ...(plugin === 'bufbuild/es' ? tarball(t, plugin, files) : wheel(t, plugin, files)) }));
+    .map(([plugin, files]) => ({ plugin, ...(plugin === 'bufbuild/es' ? tarball(t, plugin, files, set) : wheel(t, plugin, files, set)) }));
 }
 
 // --- reading packages (copies from buf.build, tests) -----------------------------------------------------------------

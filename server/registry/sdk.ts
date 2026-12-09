@@ -12,28 +12,41 @@ import { log } from '../log.ts';
 import * as storage from '../storage.ts';
 import { commitFiles } from './blobs.ts';
 import { ConnectError } from './connect.ts';
-import { build, npmName, untar, unzip, type Built, type Target } from './packages.ts';
+import { build, npmName, untar, unzip, versionPrefix, type Built, type Target } from './packages.ts';
 import { caller, type Caller } from './tokens.ts';
-import { generate } from './toolchain.ts';
+import { generate, SETS, type SdkSet } from './toolchain.ts';
 import { tokenRefused } from './suspend.ts';
 
 const digest = (alg: string, b: Buffer) => createHash(alg).update(b).digest();
 const storageKey = (b: Built) => `sdk/${b.registry}/${b.name.replace('/', '__')}/${b.filename}`;
 
-async function save(db: PoolClient | typeof pool, orgId: string, b: Built, plugin: string, module: string, commitId: string | null, source: 'generated' | 'copied') {
+// A stored package is never replaced: consumers' lockfiles hold its hashes, so the same name and version must always be
+// the same bytes. A package that's already there (a re-run job, a backfill, a copy of a version we built) is left as
+// it is, its file included. Returns whether this call stored it.
+async function save(db: PoolClient | typeof pool, orgId: string, b: Built, plugin: string, module: string, commitId: string | null, source: 'generated' | 'copied'): Promise<boolean> {
+  const there = await db.query('SELECT 1 FROM sdk_packages WHERE org_id = $1 AND registry = $2 AND name = $3 AND version = $4', [orgId, b.registry, b.name, b.version]);
+  if (there.rowCount) return false;
   await storage.put(storageKey(b), b.body, b.registry === 'python' ? 'application/zip' : 'application/gzip');
-  await db.query(
+  const { rowCount } = await db.query(
     `INSERT INTO sdk_packages (org_id, registry, name, version, filename, plugin, module, commit_id, sha256, sha1, sha512, size, storage_key, requires_python, manifest, source)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-     ON CONFLICT (org_id, registry, name, version) DO UPDATE
-       SET sha256 = EXCLUDED.sha256, sha1 = EXCLUDED.sha1, sha512 = EXCLUDED.sha512, size = EXCLUDED.size, manifest = EXCLUDED.manifest
-       WHERE sdk_packages.source = 'generated' AND EXCLUDED.source = 'generated'`,
+     ON CONFLICT (org_id, registry, name, version) DO NOTHING`,
     [orgId, b.registry, b.name, b.version, b.filename, plugin, module, commitId, digest('sha256', b.body), digest('sha1', b.body), digest('sha512', b.body),
       b.body.length, storageKey(b), b.requiresPython ?? null, b.manifest ? JSON.stringify(b.manifest) : null, source]);
+  return Boolean(rowCount);
 }
 
-// The worker's job: every plugin's package for one commit. Safe to run twice: a rebuild replaces a generated package's
-// file and row in place (the same version, rebuilt by a fixed packager); a copy from buf.build is never replaced.
+// A commit has a set when it has that set's Python package (every set builds protocolbuffers/python, and every module
+// with a .proto file gets one). The backfill query below asks the same question in SQL.
+const MARKER = 'protocolbuffers/python' as const;
+const setMarker = (set: SdkSet) => versionPrefix(set, MARKER);
+export async function missingSets(commitId: string): Promise<SdkSet[]> {
+  const { rows } = await pool.query<{ version: string }>(`SELECT version FROM sdk_packages WHERE commit_id = $1 AND plugin = $2`, [commitId, MARKER]);
+  return SETS.filter((set) => !rows.some((r) => r.version.startsWith(setMarker(set))));
+}
+
+// The worker's job: every plugin set's packages for one commit, building only the sets the commit doesn't have yet (a new
+// commit has none; one pushed before a set existed gets just that set). Safe to run twice: nothing stored is replaced.
 export async function buildSdks(job: Job) {
   const commitId = String((job.payload as { commit_id?: unknown }).commit_id ?? '');
   const { rows } = await pool.query<{ id: string; org_id: string; org: string; module: string; created_at: Date }>(
@@ -41,6 +54,8 @@ export async function buildSdks(job: Job) {
        JOIN modules m ON m.id = c.module_id JOIN orgs o ON o.id = c.org_id WHERE c.id = $1`, [commitId]);
   const c = rows[0];
   if (!c) return; // nothing to build for a commit that isn't there
+  const sets = await missingSets(c.id);
+  if (!sets.length) return;
   const deps = (await pool.query<{ id: string; module: string; created_at: Date }>(
     `SELECT d.id, m.name AS module, d.created_at FROM commit_deps cd JOIN commits d ON d.id = cd.dep_commit_id
        JOIN modules m ON m.id = d.module_id WHERE cd.commit_id = $1 ORDER BY m.name`, [commitId])).rows;
@@ -48,14 +63,17 @@ export async function buildSdks(job: Job) {
   const depFilesByModule = await Promise.all(deps.map(async (d) => ({ module: d.module, files: await commitFiles(d.id) })));
   const rewrites = depFilesByModule.flatMap((d) => d.files.filter((f) => f.path.endsWith('.proto'))
     .map((f) => ({ proto: f.path, pkg: npmName(c.org, d.module, 'bufbuild/es') })));
-  const generated = await generate(own, depFilesByModule.flatMap((d) => d.files), undefined, rewrites);
   const target: Target = {
     owner: c.org, module: c.module, commitId: c.id, createdAt: c.created_at, host: new URL(process.env.AGENTCLOUD_APP_URL ?? 'https://localhost').host,
     deps: deps.map((d) => ({ module: d.module, commitId: d.id, createdAt: d.created_at })),
   };
-  const built = build(target, generated);
-  for (const b of built) await save(pool, c.org_id, b, b.plugin, c.module, c.id, 'generated');
-  log.info('built sdk packages', { commit: c.id, module: c.module, packages: built.map((b) => `${b.name}@${b.version}`) });
+  for (const set of sets) {
+    const generated = await generate(own, depFilesByModule.flatMap((d) => d.files), set, rewrites);
+    const built = build(target, generated, set);
+    const stored: string[] = [];
+    for (const b of built) if (await save(pool, c.org_id, b, b.plugin, c.module, c.id, 'generated')) stored.push(`${b.name}@${b.version}`);
+    log.info('built sdk packages', { commit: c.id, module: c.module, set: set.id, packages: stored });
+  }
 }
 
 // --- serving ---------------------------------------------------------------------------------------------------------
@@ -193,13 +211,16 @@ function fromTarball(filename: string, body: Buffer) {
   return { built: { registry: 'npm' as const, name: j.name, version: j.version, filename, body, manifest: { name: j.name, version: j.version, dependencies: j.dependencies, peerDependencies: j.peerDependencies } }, plugin, module };
 }
 
-// Commits with no packages yet (pushed before SDK builds existed, or whose build never ran): queue them once (on worker start; never in a rehearsal).
+// Commits missing a plugin set's packages (pushed before SDK builds or that set existed, or whose build never ran): queue
+// them once (on worker start; never in a rehearsal). The job builds only the missing sets.
 export async function queueMissingSdks(): Promise<number> {
   const { rowCount } = await pool.query(
     `INSERT INTO jobs (kind, payload)
      SELECT 'sdk_build', jsonb_build_object('commit_id', c.id) FROM commits c
-      WHERE NOT EXISTS (SELECT 1 FROM sdk_packages p WHERE p.commit_id = c.id)
-        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'sdk_build' AND j.payload->>'commit_id' = c.id::text AND j.done_at IS NULL)`);
-  if (rowCount) log.info('queued sdk builds for commits without packages', { commits: rowCount });
+      WHERE EXISTS (SELECT 1 FROM unnest($2::text[]) AS m(prefix)
+                     WHERE NOT EXISTS (SELECT 1 FROM sdk_packages p WHERE p.commit_id = c.id AND p.plugin = $1 AND starts_with(p.version, m.prefix)))
+        AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'sdk_build' AND j.payload->>'commit_id' = c.id::text AND j.done_at IS NULL)`,
+    [MARKER, SETS.map(setMarker)]);
+  if (rowCount) log.info('queued sdk builds for commits missing a plugin set', { commits: rowCount });
   return rowCount ?? 0;
 }
