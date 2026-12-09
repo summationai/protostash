@@ -94,6 +94,8 @@ uv add <owner>-hello-grpc-python
 pip install --extra-index-url https://${host}/gen/python <owner>-hello-grpc-python
 \`\`\`
 
+Each commit has Python packages for two plugin versions. The latest (\`protocolbuffers/python\` v36.2, \`grpc/python\` v1.85.2) needs protobuf 7.36.2 or later and grpcio 1.85.1 or later. For a project on protobuf 6, use the v33.5 / v1.78.1 packages (protobuf 6.33.5 or later, grpcio 1.78.1 or later): pin \`<owner>-<module>-grpc-python<1.79\` (or \`<owner>-<module>-protocolbuffers-python<34\` without gRPC). \`protobuf<7\` alone also works for commits pushed from now on, but packages built before each wheel named its protobuf minimum say \`protobuf>=3.20\`. Each package requires its own version's runtime and sibling packages, so a resolver never mixes the two.
+
 ### npm / yarn
 
 Registry URL for the \`@buf\` scope: \`https://${host}/gen/npm/v1/\`. Authenticate with a Bearer token: make a read token on \`https://${host}/tokens\` and export it as \`BSR_TOKEN\` (npm doesn't read the \`~/.netrc\` that \`buf registry login\` writes).

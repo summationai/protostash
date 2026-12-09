@@ -13,19 +13,52 @@ const run = promisify(execFile);
 const root = () => process.env.BSR_TOOLCHAIN ?? '/opt/toolchain';
 const tool = {
   buf: () => join(root(), 'buf'),
-  protoc: () => join(root(), 'protoc/bin/protoc'),
-  grpcPython: () => join(root(), 'grpc_python_plugin'),
   es: () => join(root(), 'es/node_modules/.bin/protoc-gen-es'),
 };
 
-// The plugins we serve, named and versioned as on buf.build.
-export const PLUGINS = {
-  'protocolbuffers/python': { version: '36.2.0', revision: 1 },
-  'protocolbuffers/pyi': { version: '36.2.0', revision: 1 },
-  'grpc/python': { version: '1.85.2', revision: 1 },
-  'bufbuild/es': { version: '2.17.0', revision: 1 },
-} as const;
-export type Plugin = keyof typeof PLUGINS;
+export type Plugin = 'protocolbuffers/python' | 'protocolbuffers/pyi' | 'grpc/python' | 'bufbuild/es';
+export type PluginVersion = { version: string; revision: number };
+
+// The plugin sets we serve, each named and versioned as on buf.build, and each generated with its own protoc and gRPC
+// plugin. Every commit gets every set's packages (registry/sdk.ts); a consumer picks a set by the versions it pins, as
+// with buf.build's plugin versions. `runtime` is what the set's generated code checks for at import: Python code from
+// protoc v36.2 refuses a protobuf runtime older than 7.36.2, and v33.5's one older than 6.33.5, so each wheel requires
+// that minimum (buf.build's own say protobuf>=3.20, which lets a resolver install a combination that can't import).
+export type SdkSet = {
+  id: 'current' | 'protobuf6';
+  plugins: Partial<Record<Plugin, PluginVersion>>;
+  protoc: string; // under the toolchain root
+  grpcPython: string; // under the toolchain root
+  runtime: { protobuf: string; grpcio: string };
+};
+export const SETS: readonly SdkSet[] = [
+  {
+    id: 'current',
+    plugins: {
+      'protocolbuffers/python': { version: '36.2.0', revision: 1 },
+      'protocolbuffers/pyi': { version: '36.2.0', revision: 1 },
+      'grpc/python': { version: '1.85.2', revision: 1 },
+      'bufbuild/es': { version: '2.17.0', revision: 1 },
+    },
+    protoc: 'protoc/bin/protoc', grpcPython: 'grpc_python_plugin',
+    runtime: { protobuf: '7.36.2', grpcio: '1.85.1' },
+  },
+  // For consumers on protobuf 6: buf.build's own pairing (grpc/python v1.78.1 builds on protocolbuffers/python v33.5).
+  {
+    id: 'protobuf6',
+    plugins: {
+      'protocolbuffers/python': { version: '33.5.0', revision: 1 },
+      'protocolbuffers/pyi': { version: '33.5.0', revision: 1 },
+      'grpc/python': { version: '1.78.1', revision: 1 },
+    },
+    protoc: 'protoc-33.5/bin/protoc', grpcPython: 'grpc_python_plugin_1_78_1',
+    runtime: { protobuf: '6.33.5', grpcio: '1.78.1' },
+  },
+];
+export const CURRENT = SETS[0]!;
+// The current set's versions, by plugin: the latest packages, and what npm and the buf.build comparison use.
+export const PLUGINS = CURRENT.plugins as Record<Plugin, PluginVersion>;
+export const setPlugins = (set: SdkSet) => Object.keys(set.plugins) as Plugin[];
 
 export type Generated = { path: string; content: Buffer };
 
@@ -46,8 +79,11 @@ async function walk(dir: string): Promise<string[]> {
   return out;
 }
 
-// Generates every plugin's output for the module's own .proto files; deps only resolve imports.
-export async function generate(own: ModuleFile[], deps: ModuleFile[], plugins: Plugin[] = Object.keys(PLUGINS) as Plugin[], esRewrites: EsRewrite[] = []): Promise<Record<Plugin, Generated[]>> {
+// Generates each of a set's plugins' output for the module's own .proto files, with that set's protoc and gRPC plugin;
+// deps only resolve imports.
+export async function generate(own: ModuleFile[], deps: ModuleFile[], set: SdkSet = CURRENT, esRewrites: EsRewrite[] = []): Promise<Partial<Record<Plugin, Generated[]>>> {
+  const plugins = setPlugins(set);
+  const protoc = join(root(), set.protoc), grpcPython = join(root(), set.grpcPython);
   const work = await mkdtemp(join(tmpdir(), 'bsr-gen-'));
   try {
     const src = join(work, 'src');
@@ -59,16 +95,16 @@ export async function generate(own: ModuleFile[], deps: ModuleFile[], plugins: P
     const image = join(work, 'image.binpb');
     await run(tool.buf(), ['build', src, '-o', image], { env: { ...process.env, BUF_CACHE_DIR: join(work, 'cache') } });
     const targets = own.filter((f) => f.path.endsWith('.proto')).map((f) => f.path).sort();
-    const out = {} as Record<Plugin, Generated[]>;
+    const out: Partial<Record<Plugin, Generated[]>> = {};
     for (const plugin of plugins) {
       const dest = join(work, 'out', plugin.replace('/', '_'));
       await mkdir(dest, { recursive: true });
       const args = [`--descriptor_set_in=${image}`];
       if (plugin === 'protocolbuffers/python') args.push(`--python_out=${dest}`);
       if (plugin === 'protocolbuffers/pyi') args.push(`--pyi_out=${dest}`);
-      if (plugin === 'grpc/python') args.push(`--plugin=protoc-gen-grpc_python=${tool.grpcPython()}`, `--grpc_python_out=${dest}`);
+      if (plugin === 'grpc/python') args.push(`--plugin=protoc-gen-grpc_python=${grpcPython}`, `--grpc_python_out=${dest}`);
       if (plugin === 'bufbuild/es') args.push(`--plugin=protoc-gen-es=${tool.es()}`, `--es_out=${dest}`, '--es_opt=import_extension=js', ...esRewriteOptions(esRewrites));
-      await run(tool.protoc(), [...args, ...targets], { maxBuffer: 16 * 1024 * 1024 });
+      await run(protoc, [...args, ...targets], { maxBuffer: 16 * 1024 * 1024 });
       out[plugin] = await Promise.all((await walk(dest)).sort().map(async (p) => ({ path: relative(dest, p), content: await readFile(p) })));
     }
     return out;
@@ -85,8 +121,10 @@ export async function toolchainVersions() {
   return {
     arch: process.arch,
     buf: await v(tool.buf(), ['--version']),
-    protoc: await v(tool.protoc(), ['--version']),
-    grpc_python_plugin: await readFile(tool.grpcPython()).then((b) => sha256(b), () => 'missing'),
+    ...Object.fromEntries(await Promise.all(SETS.map(async (set) => [set.id, {
+      protoc: await v(join(root(), set.protoc), ['--version']),
+      grpc_python_plugin: await readFile(join(root(), set.grpcPython)).then((b) => sha256(b), () => 'missing'),
+    }]))),
     es: await v(tool.es(), ['--version']),
   };
 }

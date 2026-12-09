@@ -38,7 +38,7 @@ async function commitOf(moduleId: string, ref: string): Promise<{ id: string; cr
 
 async function packagesOf(commitId: string) {
   const { rows } = await pool.query<{ registry: string; name: string; version: string; plugin: string }>(
-    `SELECT registry, name, version, plugin FROM sdk_packages WHERE commit_id = $1 ORDER BY registry DESC, plugin`, [commitId]);
+    `SELECT registry, name, version, plugin FROM sdk_packages WHERE commit_id = $1 ORDER BY registry DESC, plugin, version DESC`, [commitId]);
   return rows;
 }
 
@@ -53,7 +53,7 @@ export function browseRoutes(app: Hono<Env>) {
       `SELECT c.id, c.created_at, c.source_control_url, u.email AS created_by,
               (SELECT count(*) FROM commit_files f WHERE f.commit_id = c.id AND f.path LIKE '%.proto')::int AS files,
               ARRAY(SELECT l.name FROM labels l WHERE l.commit_id = c.id ORDER BY l.name) AS labels,
-              coalesce((SELECT json_agg(json_build_object('registry', p.registry, 'name', p.name, 'version', p.version, 'plugin', p.plugin) ORDER BY p.registry DESC, p.plugin)
+              coalesce((SELECT json_agg(json_build_object('registry', p.registry, 'name', p.name, 'version', p.version, 'plugin', p.plugin) ORDER BY p.registry DESC, p.plugin, p.version DESC)
                           FROM sdk_packages p WHERE p.commit_id = c.id), '[]') AS packages
          FROM commits c LEFT JOIN users u ON u.id = c.created_by WHERE c.module_id = $1 ORDER BY c.created_at DESC LIMIT 200`, [m.id])).rows;
     // Versions copied byte for byte from buf.build (what consumers pinned there); they belong to no commit here.

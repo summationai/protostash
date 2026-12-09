@@ -13,6 +13,13 @@ image's toolchain.
 | `protocolbuffers/pyi` v36.2 | protoc v36.2, built-in `pyi` | same protoc |
 | `grpc/python` v1.85.2 | `grpc_python_plugin` v1.85.2 | `tools/bin/`, an agent.cloud `[[asset]]` (below) |
 | `bufbuild/es` v2.17.0 | `@bufbuild/protoc-gen-es` 2.17.0 | `tools/es` (its own lockfile), `npm ci` in the Dockerfile |
+| `protocolbuffers/python`, `pyi` v33.5 | protoc v33.5 (`/opt/toolchain/protoc-33.5`) | Dockerfile: download, SHA-256 checked |
+| `grpc/python` v1.78.1 | `grpc_python_plugin_1_78_1` v1.78.1 | `tools/bin/`, the same `[[asset]]` |
+
+The last two rows are the **protobuf-6 set** (`SETS` in `server/registry/toolchain.ts`): every commit also gets packages
+generated with buf.build's v33.5 / v1.78.1 pairing, for consumers whose protobuf runtime is 6.x (v36.2's generated
+Python refuses a runtime older than 7.36.2). A consumer picks the set by the versions it pins; each wheel requires its
+set's runtime minimum and its sibling from the same set, so one set's packages never pull in the other's.
 
 Two things make the output identical to buf.build's:
 

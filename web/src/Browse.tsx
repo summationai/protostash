@@ -127,7 +127,7 @@ function Versions({ pkgs }: { pkgs: Pkg[] }) {
   return (
     <div className="versions">{pick.map((p) => {
       const pin = p.registry === 'npm' ? `"${p.name}": "${p.version}"` : `${p.name}==${p.version}`;
-      return <span key={p.name} className="version"><span className="dim">{p.registry === 'npm' ? 'npm' : 'python'}</span><code>{p.version}</code><Copy text={pin} /></span>;
+      return <span key={`${p.name}@${p.version}`} className="version"><span className="dim">{p.registry === 'npm' ? 'npm' : 'python'}</span><code>{p.version}</code><Copy text={pin} /></span>;
     })}</div>
   );
 }
@@ -154,7 +154,7 @@ function Install({ org, name, mod }: { org: string; name: string; mod: ModuleDat
       {npm && <Snippet title=".yarnrc.yml + package.json (yarn)" text={`npmScopes:\n  buf:\n    npmRegistryServer: "https://${HOST}/gen/npm/v1/"\n    npmAuthToken: "\${BSR_TOKEN}"\n\n"${npm.name}": "${npm.version}"`} />}
       <div className="card"><h3>Packages at {commit ? short(commit.id) : 'this module’s latest commit'}</h3>
         {pkgs.length ? <table className="table"><thead><tr><th>Plugin</th><th>Package</th><th>Version</th></tr></thead><tbody>
-          {pkgs.map((p) => <tr key={p.name}><td>{p.plugin}</td><td className="mono">{p.name}</td><td className="mono">{p.version}</td></tr>)}</tbody></table>
+          {pkgs.map((p) => <tr key={`${p.name}@${p.version}`}><td>{p.plugin}</td><td className="mono">{p.name}</td><td className="mono">{p.version}</td></tr>)}</tbody></table>
           : <p className="muted">Packages are being built; they appear a minute after a push.</p>}
         <p className="muted small">Tools sign in with a registry token: <code>buf registry login {HOST}</code> writes it to <code>~/.netrc</code>, which uv and pip read; yarn reads <code>BSR_TOKEN</code>.</p>
       </div>

@@ -5,3 +5,12 @@ recipe    = "https://github.com/bufbuild/plugins/tree/61f36a25c37a78372264b0a2e2
 platform  = "linux/amd64, glibc >= 2.38 (Debian 13)"
 sha256    = "1fa4b3928148d35305a7efbf43986702ee5cb262641ed4953e65b64241653907"
 built     = "2026-11-18, an x86-64 Linux machine, docker buildx"
+
+# tools/bin/grpc_python_plugin_1_78_1: the protobuf-6 set's grpc/python plugin, built the same way.
+[grpc_python_plugin_1_78_1]
+plugin    = "buf.build/grpc/python"
+version   = "v1.78.1"
+recipe    = "https://github.com/bufbuild/plugins/tree/12c96f5a67404173b13b59d2d1f5c3f90e0d678e/plugins/grpc/python/v1.78.1"
+platform  = "linux/amd64"
+sha256    = "c1c6dd8e178c923f128587f191fa084706cce19b563e0198ac9f22951aec708f"
+built     = "2026-12-09, an x86-64 Linux machine, docker buildx"

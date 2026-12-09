@@ -14,9 +14,9 @@ import { pool } from '../db.ts';
 import { addresses } from '../env.ts';
 import { log } from '../log.ts';
 import * as storage from '../storage.ts';
-import { npmVersion, pythonName, pythonVersion, npmName, untar, unzip } from './packages.ts';
+import { npmVersion, pythonName, pythonVersion, npmName, untar, unzip, versionPrefix } from './packages.ts';
 import { caller } from './tokens.ts';
-import type { Plugin } from './toolchain.ts';
+import { CURRENT, type Plugin } from './toolchain.ts';
 import { tokenRefused } from './suspend.ts';
 
 const BUF = 'https://buf.build';
@@ -66,7 +66,9 @@ export async function checkParity(): Promise<Report> {
     if (check.digest === 'match' && theirs) {
       const theirAt = new Date(theirs.createTime);
       for (const plugin of COMPARED) {
-        const ours = (await pool.query<{ storage_key: string }>(`SELECT storage_key FROM sdk_packages WHERE commit_id = $1 AND plugin = $2`, [m.commit_id, plugin])).rows[0];
+        // buf.build's packages are the current set's (toolchain.ts), so compare ours from that set, never the protobuf-6 one.
+        const ours = (await pool.query<{ storage_key: string }>(`SELECT storage_key FROM sdk_packages WHERE commit_id = $1 AND plugin = $2 AND starts_with(version, $3)`,
+          [m.commit_id, plugin, versionPrefix(CURRENT, plugin)])).rows[0];
         if (!ours) { check.packages.push({ plugin, result: 'missing here' }); continue; }
         const mine = await storage.get(ours.storage_key);
         const npm = plugin === 'bufbuild/es';
