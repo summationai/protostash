@@ -71,7 +71,9 @@ second; each package requires its own runtime and sibling versions, so the two a
 Moving from buf.build:
 
 - Versions consumers already pinned can be copied byte for byte, so existing lockfiles keep working:
-  `scripts/copy-from-bsr.ts` reads `name==version` and `@buf/name@version` lines from files you list.
+  `scripts/copy-from-bsr.ts` reads the buf.build pins from consumers' `uv.lock`, `yarn.lock` or `package-lock.json` (or
+  `name==version` and `@buf/name@version` lines from a pin file), copies them, and checks each against buf.build's file
+  (`--check` only checks). A registry's `/agents.md` ("Move from buf.build") has the steps.
 - While both registries take the same pushes, a daily check compares each module's digest and generated code with
   buf.build's (`server/registry/parity.ts`). It runs only where the `BUF_BUILD_TOKEN` secret is set.
 

@@ -119,7 +119,43 @@ npmScopes:
     npmAuthToken: "\${BSR_TOKEN}"
 \`\`\`
 
-## 4. Host your own copy (requires an agent.cloud account)
+## 4. Move from buf.build: copy the versions you pin
+
+Your consumers' lockfiles pin exact buf.build package versions. Copy those files here byte for byte, then point each consumer at this registry: package names and versions stay the same, and nothing is upgraded.
+
+You need:
+
+- Node 24 or later and a clone of https://github.com/summationai/protostash. The script, \`scripts/copy-from-bsr.ts\`, uses only Node's built-ins, so there's nothing to install.
+- A buf.build user name and a token that can read your packages.
+- An admin token for this registry: an owner makes one at \`https://${host}/tokens\`.
+
+1. Collect each consumer's lockfiles (\`uv.lock\`, \`yarn.lock\`, \`package-lock.json\`) from its default branch, while it still resolves from buf.build. The script reads the buf.build packages from them: in \`uv.lock\`, packages whose \`source\` is \`https://buf.build/gen/python\`; in \`yarn.lock\` and \`package-lock.json\`, every \`@buf/\` package. You can also list pins in a text file, one per line: \`name==version\` for Python, \`@buf/name@version\` for npm, with \`#\` starting a comment.
+2. Copy them (from the clone's folder):
+
+\`\`\`sh
+export BUF_BUILD_USER=<buf.build user> BUF_BUILD_TOKEN=<buf.build token>
+export BSR_URL=https://${host} BSR_TOKEN=<admin token for this registry>
+node scripts/copy-from-bsr.ts ../service-a/uv.lock ../web/yarn.lock
+\`\`\`
+
+   It prints one line, like \`{"pins":12,"copied":12,"identical":12,"failed":0}\` (a version that was already here counts as \`kept\`). After copying, it compares every pin with buf.build's file: the bytes this registry serves, and the hash its index or packument states. Exit 0 means every pin is here and identical. Running it again is safe: a version already here is kept, never replaced, and checked again. A \`differs:\` line means this registry already holds another file under that version; don't switch the consumers that pin it.
+3. To check again later without copying anything, run the same command with \`--check\` (\`node scripts/copy-from-bsr.ts --check ../service-a/uv.lock …\`). Any token that reads this registry works as \`BSR_TOKEN\` then.
+4. Switch each consumer, and keep buf.build's settings until its lockfile resolves here:
+   - **uv:** in the \`[[tool.uv.index]]\` entry whose \`url\` is \`https://buf.build/gen/python\`, change the \`url\` to \`https://${host}/gen/python\` and add \`name = "protostash"\`, then run \`uv lock\` with the uv version that wrote the lockfile (a newer uv also rewrites the whole lockfile in its own format). Git dependencies from private repositories still need their own credentials. Remove any other mention of \`https://buf.build/gen/python\` in the project's uv settings (\`extra-index-url\` or \`index-url\` under \`[tool.uv]\`), or uv keeps resolving those packages from buf.build. If \`uv lock\` changes other packages too, the lockfile was already out of date with \`pyproject.toml\`: uv brings it up to date at the same time. Locally, \`buf registry login ${host}\` writes the credential uv reads from \`~/.netrc\`. In CI, set \`UV_INDEX_PROTOSTASH_USERNAME\` (any value) and \`UV_INDEX_PROTOSTASH_PASSWORD\` (a read token). In \`uv.lock\`, expect each buf.build package's \`source\` and wheel \`url\` lines to change, and each wheel to gain a \`hash = "sha256:…"\`: buf.build's index states no hash, and this one does (step 2 compared it with buf.build's file). No version changes. If one does, that lockfile wasn't copied: run step 2 on it.
+   - **Yarn 2+:** change the \`@buf\` scope's \`npmRegistryServer\` to \`https://${host}/gen/npm/v1/\`, and its \`npmAuthToken\` to a read token, then run \`yarn install\`. The \`yarn.lock\` entries stay the same.
+   - **npm:** change the \`@buf:registry\` line and the token in \`.npmrc\` (section 3), then run \`npm install\`. In \`package-lock.json\`, each \`resolved\` URL changes and \`integrity\` stays the same.
+5. Copied versions keep buf.build's package names, which start with your buf.build owner's name. Packages this registry builds from your pushes use this registry's owner. If the two owners are the same, a consumer upgrades in place. Otherwise, it changes package names when it moves to a newer commit.
+
+### The daily parity check
+
+For a self-hosted copy, while you push the same modules to both buf.build and here. Once a day, the worker compares each module with buf.build's module of the same owner and name. It checks the commit digest on \`main\`, and the generated code inside the current Python, gRPC and npm packages, without the version stamps each registry writes. It covers your modules, not copied versions: \`--check\` covers those.
+
+- It runs only on a self-hosted copy whose app has the \`BUF_BUILD_TOKEN\` secret; a person sets it with \`agc secret set BUF_BUILD_TOKEN\`. Hosted registries don't run it: check their copies with \`--check\`.
+- It emails the report to \`PARITY_REPORT_TO\`, or to the organization's owners.
+- With an admin token, \`GET https://${host}/gen/parity\` returns the last 14 reports, and \`POST https://${host}/gen/parity/run\` runs the check now.
+- Without the secret, a report says it was skipped. A module whose owner or name differs on buf.build shows as missing there.
+
+## 5. Host your own copy (requires an agent.cloud account)
 
 Agent.cloud sign-up is invite-only today. Follow the "Making a copy" section of \`AGENTS.md\` in the repository:
 
