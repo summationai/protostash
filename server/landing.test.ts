@@ -40,11 +40,14 @@ test('GET /agents.md answers 200 text/markdown without sign-in and includes bran
   const body = await res.text();
   assert.ok(body.includes(PRODUCT_NAME), 'includes PRODUCT_NAME');
   assert.match(body, /## 1\. Get a registry\n\n\[Deploy on agent\.cloud\]\(https:\/\/protostash\.agent\.cloud\/new\).*\$25 a month/);
-  assert.match(body, /## 4\. Host your own copy \(requires an agent\.cloud account\)\n\nAgent\.cloud sign-up is invite-only/);
+  assert.match(body, /## 5\. Host your own copy \(requires an agent\.cloud account\)\n\nAgent\.cloud sign-up is invite-only/);
   assert.ok(body.includes('REGISTRY_ADMINS'), 'says how a copy names its admins');
   assert.ok(body.includes('agc init --bring'), 'includes Making a copy init step');
   assert.ok(body.includes('agc ship'), 'includes ship step');
   assert.ok(body.includes('buf push --create'), 'includes push snippet');
+  assert.match(body, /## 4\. Move from buf\.build: copy the versions you pin/);
+  for (const step of ['node scripts/copy-from-bsr.ts ../service-a/uv.lock', '--check', 'export BSR_URL=https://proto.example.test BSR_TOKEN=',
+    'https://proto.example.test/gen/parity', 'UV_INDEX_PROTOSTASH_PASSWORD']) assert.ok(body.includes(step), `move from buf.build: ${step}`);
   for (const snippet of [
     'https://proto.example.test/auth/sign-in?return_to=/',
     'buf registry login proto.example.test\n',
