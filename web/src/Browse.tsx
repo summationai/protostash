@@ -76,8 +76,9 @@ export function Modules() {
 
 type Label = { name: string; commit_id: string; updated_at: string };
 type Commit = { id: string; created_at: string; source_control_url: string; created_by: string | null; files: number; labels: string[]; packages: Pkg[] };
-type Pkg = { registry: 'python' | 'npm'; name: string; version: string; plugin: string };
-type ModuleData = { org: string; module: { name: string; description: string; default_label: string }; labels: Label[]; commits: Commit[]; packages: Pkg[]; copied: Pkg[] };
+type SdkSetInfo = { id: string; current: boolean; runtime: string; grpc_python_lt: string | null };
+type Pkg = { registry: 'python' | 'npm'; name: string; version: string; plugin: string; set: string | null; runtime: string | null };
+type ModuleData = { org: string; module: { name: string; description: string; default_label: string }; labels: Label[]; commits: Commit[]; packages: Pkg[]; copied: Pkg[]; sets: SdkSetInfo[] };
 type CommitData = { commit: { id: string; created_at: string; created_by: string | null; source_control_url: string; digest: string; labels: string[] }; files: string[]; deps: { module: string; commit_id: string }[]; packages: Pkg[] };
 
 export function ModulePage({ org, name, tab, ref, file }: { org: string; name: string; tab: 'files' | 'commits' | 'install'; ref: string | null; file: string | null }) {
@@ -127,7 +128,8 @@ function Versions({ pkgs }: { pkgs: Pkg[] }) {
   return (
     <div className="versions">{pick.map((p) => {
       const pin = p.registry === 'npm' ? `"${p.name}": "${p.version}"` : `${p.name}==${p.version}`;
-      return <span key={`${p.name}@${p.version}`} className="version"><span className="dim">{p.registry === 'npm' ? 'npm' : 'python'}</span><code>{p.version}</code><Copy text={pin} /></span>;
+      const label = p.registry === 'npm' ? 'npm' : p.runtime ? `python · ${p.runtime}` : 'python';
+      return <span key={`${p.name}@${p.version}`} className="version"><span className="dim">{label}</span><code>{p.version}</code><Copy text={pin} /></span>;
     })}</div>
   );
 }
@@ -138,7 +140,15 @@ function Install({ org, name, mod }: { org: string; name: string; mod: ModuleDat
   const pkgs = commit?.packages ?? mod.packages;
   const py = pkgs.filter((p) => p.registry === 'python');
   const npm = pkgs.find((p) => p.registry === 'npm');
-  const grpc = py.find((p) => p.plugin === 'grpc/python') ?? py[0];
+  const currentSet = mod.sets.find((s) => s.current)?.id;
+  const pickPy = (list: Pkg[]) => list.find((p) => p.plugin === 'grpc/python') ?? list[0];
+  const grpc = (currentSet ? pickPy(py.filter((p) => p.set === currentSet)) : undefined) ?? pickPy(py.filter((p) => p.set === null));
+  const otherSets = mod.sets
+    .filter((s) => !s.current && s.grpc_python_lt)
+    .flatMap((s) => {
+      const pkg = py.find((p) => p.plugin === 'grpc/python' && p.set === s.id);
+      return pkg ? [{ id: s.id, runtime: s.runtime, pin: `${pkg.name}${s.grpc_python_lt}` }] : [];
+    });
   return (
     <div className="install">
       {mod.commits.length > 1 && (
@@ -151,10 +161,11 @@ function Install({ org, name, mod }: { org: string; name: string; mod: ModuleDat
       <Snippet title="buf.yaml (depend on or push this module)" text={`modules:\n  - path: .\n    name: ${HOST}/${org}/${name}`} />
       {grpc && <Snippet title="pyproject.toml (uv)" text={`dependencies = ["${grpc.name}>=${grpc.version.split('+')[0]}"]\n\n[[tool.uv.index]]\nurl = "https://${HOST}/gen/python"`} />}
       {grpc && <Snippet title="pip" text={`pip install --extra-index-url https://${HOST}/gen/python "${grpc.name}==${grpc.version}"`} />}
+      {otherSets.map((s) => <p key={s.id} className="muted small">On {s.runtime}? Pin <code>{s.pin}</code>.</p>)}
       {npm && <Snippet title=".yarnrc.yml + package.json (yarn)" text={`npmScopes:\n  buf:\n    npmRegistryServer: "https://${HOST}/gen/npm/v1/"\n    npmAuthToken: "\${BSR_TOKEN}"\n\n"${npm.name}": "${npm.version}"`} />}
       <div className="card"><h3>Packages at {commit ? short(commit.id) : 'this module’s latest commit'}</h3>
-        {pkgs.length ? <table className="table"><thead><tr><th>Plugin</th><th>Package</th><th>Version</th></tr></thead><tbody>
-          {pkgs.map((p) => <tr key={`${p.name}@${p.version}`}><td>{p.plugin}</td><td className="mono">{p.name}</td><td className="mono">{p.version}</td></tr>)}</tbody></table>
+        {pkgs.length ? <table className="table"><thead><tr><th>Plugin</th><th>Runtime</th><th>Package</th><th>Version</th></tr></thead><tbody>
+          {pkgs.map((p) => <tr key={`${p.name}@${p.version}`}><td>{p.plugin}</td><td className="muted">{p.runtime ?? '—'}</td><td className="mono">{p.name}</td><td className="mono">{p.version}</td></tr>)}</tbody></table>
           : <p className="muted">Packages are being built; they appear a minute after a push.</p>}
         <p className="muted small">Tools sign in with a registry token: <code>buf registry login {HOST}</code> writes it to <code>~/.netrc</code>, which uv and pip read; yarn reads <code>BSR_TOKEN</code>.</p>
       </div>
