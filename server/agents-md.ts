@@ -148,9 +148,9 @@ node scripts/copy-from-bsr.ts ../service-a/uv.lock ../web/yarn.lock
 
 ### The daily parity check
 
-Use this while you push the same modules to both buf.build and here. Once a day, the worker compares each module with buf.build's module of the same owner and name. It checks the commit digest on \`main\`, and the generated code inside the current Python, gRPC and npm packages, without the version stamps each registry writes. It covers your modules, not copied versions: \`--check\` covers those.
+For a self-hosted copy, while you push the same modules to both buf.build and here. Once a day, the worker compares each module with buf.build's module of the same owner and name. It checks the commit digest on \`main\`, and the generated code inside the current Python, gRPC and npm packages, without the version stamps each registry writes. It covers your modules, not copied versions: \`--check\` covers those.
 
-- It runs only where the registry's app has the \`BUF_BUILD_TOKEN\` secret. On a self-hosted copy, a person sets it with \`agc secret set BUF_BUILD_TOKEN\`. A hosted registry's host sets it on request.
+- It runs only on a self-hosted copy whose app has the \`BUF_BUILD_TOKEN\` secret; a person sets it with \`agc secret set BUF_BUILD_TOKEN\`. Hosted registries don't run it: check their copies with \`--check\`.
 - It emails the report to \`PARITY_REPORT_TO\`, or to the organization's owners.
 - With an admin token, \`GET https://${host}/gen/parity\` returns the last 14 reports, and \`POST https://${host}/gen/parity/run\` runs the check now.
 - Without the secret, a report says it was skipped. A module whose owner or name differs on buf.build shows as missing there.
