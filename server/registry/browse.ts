@@ -23,7 +23,7 @@ const nextMinor = (version: string) => {
   return `${major}.${Number(minor) + 1}`;
 };
 export const tagPackage = (p: PkgRow) => {
-  const set = SETS.find((s) => p.plugin in s.plugins && p.version.startsWith(versionPrefix(s, p.plugin as Plugin))) ?? null;
+  const set = SETS.find((s) => Object.hasOwn(s.plugins, p.plugin) && p.version.startsWith(versionPrefix(s, p.plugin as Plugin))) ?? null;
   return { ...p, set: set?.id ?? null, runtime: set && p.registry === 'python' ? runtimeLabel(set) : null };
 };
 const sdkSets = () => SETS.map((s) => ({
@@ -78,7 +78,9 @@ export function browseRoutes(app: Hono<Env>) {
     // Versions copied byte for byte from buf.build (what consumers pinned there); they belong to no commit here.
     const copied = (await pool.query<PkgRow>(
       `SELECT registry, name, version, plugin FROM sdk_packages WHERE org_id = $1 AND commit_id IS NULL AND module = $2
-        ORDER BY registry DESC, name, version DESC`, [(await theOrg()).id, m.name])).rows.map(tagPackage);
+        ORDER BY registry DESC, name, version DESC`, [(await theOrg()).id, m.name])).rows
+      // A copy is buf.build's file, not one of our builds, so it gets no set even at a matching plugin version.
+      .map((p) => ({ ...p, set: null, runtime: null }));
     const main = labels.find((l) => l.name === m.default_label);
     return c.json({
       org: (await theOrg()).name, module: { name: m.name, description: m.description, default_label: m.default_label, created_at: m.created_at },

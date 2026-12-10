@@ -145,7 +145,7 @@ test('browse API tags current, protobuf6 and no-set packages, and sends set pin 
   const modId = (await pool.query<{ id: string }>('SELECT id FROM modules WHERE name = $1', ['hello'])).rows[0]!.id;
   await pool.query(`INSERT INTO labels (org_id, module_id, name, commit_id) VALUES ($1, $2, 'main', $3)`, [c.org.id, modId, c.id]);
 
-  // Generated packages for both sets (Python) and current (npm), plus an unmatched version and a copied package.
+  // Generated packages for both sets (Python) and current (npm), plus an unmatched version and a copied package at a protobuf6 plugin version.
   for (const set of [current!, protobuf6!]) {
     await stored(c, set, 'protocolbuffers/python');
     await stored(c, set, 'grpc/python');
@@ -159,7 +159,7 @@ test('browse API tags current, protobuf6 and no-set packages, and sends set pin 
   await pool.query(
     `INSERT INTO sdk_packages (org_id, registry, name, version, filename, plugin, module, commit_id, sha256, sha1, sha512, size, storage_key, source)
      VALUES ($1, 'python', $2, '1.70.0.1.20250101000000+fedcba987654', 'legacy.whl', 'grpc/python', $3, $4, decode(repeat('11', 32), 'hex'), decode(repeat('22', 20), 'hex'), decode(repeat('33', 64), 'hex'), 1, 'k', 'generated'),
-            ($1, 'python', $2, '1.70.0.1.20250101000000+abcdef012345', 'copied.whl', 'grpc/python', $3, NULL, decode(repeat('11', 32), 'hex'), decode(repeat('22', 20), 'hex'), decode(repeat('33', 64), 'hex'), 1, 'k', 'copied')`,
+            ($1, 'python', $2, '1.78.1.1.20250101000000+abcdef012345', 'copied.whl', 'grpc/python', $3, NULL, decode(repeat('11', 32), 'hex'), decode(repeat('22', 20), 'hex'), decode(repeat('33', 64), 'hex'), 1, 'k', 'copied')`,
     [c.org.id, legacyName, c.module, c.id]);
 
   const app = new Hono<Env>();
