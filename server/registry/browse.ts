@@ -9,10 +9,29 @@ import { pool } from '../db.ts';
 import { exclude } from '../mcp/index.ts';
 import { getBlob } from './blobs.ts';
 import { member } from './member.ts';
+import { versionPrefix } from './packages.ts';
 import { theOrg } from './tokens.ts';
+import { CURRENT, SETS, type Plugin, type SdkSet } from './toolchain.ts';
 
 const nf = (c: Context, message: string) => c.json({ error: { code: 'not_found', message } }, 404);
 const dashless = (id: string) => id.replaceAll('-', '');
+
+type PkgRow = { registry: string; name: string; version: string; plugin: string };
+const runtimeLabel = (set: SdkSet) => `protobuf ${set.runtime.protobuf.split('.')[0]}`;
+const nextMinor = (version: string) => {
+  const [major, minor] = version.split('.');
+  return `${major}.${Number(minor) + 1}`;
+};
+export const tagPackage = (p: PkgRow) => {
+  const set = SETS.find((s) => Object.hasOwn(s.plugins, p.plugin) && p.version.startsWith(versionPrefix(s, p.plugin as Plugin))) ?? null;
+  return { ...p, set: set?.id ?? null, runtime: set && p.registry === 'python' ? runtimeLabel(set) : null };
+};
+const sdkSets = () => SETS.map((s) => ({
+  id: s.id,
+  current: s.id === CURRENT.id,
+  runtime: runtimeLabel(s),
+  grpc_python_lt: s.plugins['grpc/python'] ? `<${nextMinor(s.plugins['grpc/python'].version)}` : null,
+}));
 
 type ModuleRow = { id: string; name: string; description: string; default_label: string; created_at: Date };
 // The org is read as its one row (theOrg), never by name: a mirror masks names.
@@ -37,9 +56,9 @@ async function commitOf(moduleId: string, ref: string): Promise<{ id: string; cr
 }
 
 async function packagesOf(commitId: string) {
-  const { rows } = await pool.query<{ registry: string; name: string; version: string; plugin: string }>(
+  const { rows } = await pool.query<PkgRow>(
     `SELECT registry, name, version, plugin FROM sdk_packages WHERE commit_id = $1 ORDER BY registry DESC, plugin, version DESC`, [commitId]);
-  return rows;
+  return rows.map(tagPackage);
 }
 
 export function browseRoutes(app: Hono<Env>) {
@@ -57,16 +76,19 @@ export function browseRoutes(app: Hono<Env>) {
                           FROM sdk_packages p WHERE p.commit_id = c.id), '[]') AS packages
          FROM commits c LEFT JOIN users u ON u.id = c.created_by WHERE c.module_id = $1 ORDER BY c.created_at DESC LIMIT 200`, [m.id])).rows;
     // Versions copied byte for byte from buf.build (what consumers pinned there); they belong to no commit here.
-    const copied = (await pool.query(
+    const copied = (await pool.query<PkgRow>(
       `SELECT registry, name, version, plugin FROM sdk_packages WHERE org_id = $1 AND commit_id IS NULL AND module = $2
-        ORDER BY registry DESC, name, version DESC`, [(await theOrg()).id, m.name])).rows;
+        ORDER BY registry DESC, name, version DESC`, [(await theOrg()).id, m.name])).rows
+      // A copy is buf.build's file, not one of our builds, so it gets no set even at a matching plugin version.
+      .map((p) => ({ ...p, set: null, runtime: null }));
     const main = labels.find((l) => l.name === m.default_label);
     return c.json({
       org: (await theOrg()).name, module: { name: m.name, description: m.description, default_label: m.default_label, created_at: m.created_at },
       labels: labels.map((l) => ({ ...l, commit_id: dashless(l.commit_id) })),
-      commits: commits.map((x) => ({ ...x, id: dashless(x.id) })),
+      commits: commits.map((x) => ({ ...x, id: dashless(x.id), packages: (x.packages as PkgRow[]).map(tagPackage) })),
       packages: main ? await packagesOf(main.commit_id) : [],
       copied,
+      sets: sdkSets(),
     });
   });
   exclude('get', '/api/modules/:module', 'the browse page’s data; not an agent tool yet');

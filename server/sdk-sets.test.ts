@@ -16,13 +16,18 @@ if (pg) for (const file of readdirSync(new URL('../migrations/', import.meta.url
   assert.equal(r.status, 0, r.stderr);
 }
 process.env.DATABASE_URL = pg ? `postgres://localhost/${db}` : 'postgres://test@127.0.0.1:9/test';
+process.env.AGC_AUTH_URL ||= 'http://127.0.0.1:9';
+process.env.AGC_AUTH_TOKEN ||= 'test-token-not-a-secret';
 const skip = !pg && 'no local Postgres (createdb failed)';
 
 const { pool } = await import('./db.ts');
+const { Hono } = await import('hono');
+const { browseRoutes } = await import('./registry/browse.ts');
 const { markerLast, missingSets, queueMissingSdks, save } = await import('./registry/sdk.ts');
 const { SETS } = await import('./registry/toolchain.ts');
-const { pythonName, pythonVersion } = await import('./registry/packages.ts');
+const { npmName, npmVersion, pythonName, pythonVersion } = await import('./registry/packages.ts');
 type Built = import('./registry/packages.ts').Built;
+type Env = import('./auth.ts').Env;
 after(async () => { await pool.end(); spawnSync('dropdb', ['--if-exists', '--force', db]); });
 
 const commit = async (module: string) => {
@@ -132,4 +137,71 @@ test('a save that fails part way holds nothing back', { skip }, async (t) => {
   await assert.rejects(save(c.org.id, pkg, 'protocolbuffers/python', c.module, c.id, 'generated'));
   assert.equal((await pool.query('SELECT 1 FROM sdk_packages WHERE name = $1', [name])).rowCount, 0, 'nothing stored');
   assert.equal(await save(c.org.id, pkg, 'protocolbuffers/python', c.module, c.id, 'generated'), true, 'the next save stores it');
+});
+
+test('browse API tags current, protobuf6 and no-set packages, and sends set pin bounds', { skip }, async () => {
+  const [current, protobuf6] = SETS;
+  const c = await commit('hello');
+  const modId = (await pool.query<{ id: string }>('SELECT id FROM modules WHERE name = $1', ['hello'])).rows[0]!.id;
+  await pool.query(`INSERT INTO labels (org_id, module_id, name, commit_id) VALUES ($1, $2, 'main', $3)`, [c.org.id, modId, c.id]);
+
+  // Generated packages for both sets (Python) and current (npm), plus an unmatched version and a copied package at a protobuf6 plugin version.
+  for (const set of [current!, protobuf6!]) {
+    await stored(c, set, 'protocolbuffers/python');
+    await stored(c, set, 'grpc/python');
+  }
+  const esName = npmName(c.org.name, c.module, 'bufbuild/es'), esVer = npmVersion('bufbuild/es', c.created_at, c.id, current!);
+  await pool.query(
+    `INSERT INTO sdk_packages (org_id, registry, name, version, filename, plugin, module, commit_id, sha256, sha1, sha512, size, storage_key, source)
+     VALUES ($1, 'npm', $2, $3, $4, 'bufbuild/es', $5, $6, decode(repeat('11', 32), 'hex'), decode(repeat('22', 20), 'hex'), decode(repeat('33', 64), 'hex'), 1, 'k', 'generated')`,
+    [c.org.id, esName, esVer, `${esName.split('/')[1]}-${esVer}.tgz`, c.module, c.id]);
+  const legacyName = pythonName(c.org.name, c.module, 'grpc/python');
+  await pool.query(
+    `INSERT INTO sdk_packages (org_id, registry, name, version, filename, plugin, module, commit_id, sha256, sha1, sha512, size, storage_key, source)
+     VALUES ($1, 'python', $2, '1.70.0.1.20250101000000+fedcba987654', 'legacy.whl', 'grpc/python', $3, $4, decode(repeat('11', 32), 'hex'), decode(repeat('22', 20), 'hex'), decode(repeat('33', 64), 'hex'), 1, 'k', 'generated'),
+            ($1, 'python', $2, '1.78.1.1.20250101000000+abcdef012345', 'copied.whl', 'grpc/python', $3, NULL, decode(repeat('11', 32), 'hex'), decode(repeat('22', 20), 'hex'), decode(repeat('33', 64), 'hex'), 1, 'k', 'copied')`,
+    [c.org.id, legacyName, c.module, c.id]);
+
+  const app = new Hono<Env>();
+  app.use('*', async (ctx, next) => {
+    ctx.set('user', { id: '00000000-0000-0000-0000-000000000001', email: 'dev@acme.example', name: 'Dev', role: 'member' });
+    await next();
+  });
+  browseRoutes(app);
+
+  type Tagged = { registry: string; name: string; version: string; plugin: string; set: string | null; runtime: string | null };
+  type ModRes = {
+    sets: { id: string; current: boolean; runtime: string; grpc_python_lt: string | null }[];
+    packages: Tagged[];
+    commits: { id: string; packages: Tagged[] }[];
+    copied: Tagged[];
+  };
+  const modRes = await app.request('/api/modules/hello');
+  assert.equal(modRes.status, 200);
+  const mod = await modRes.json() as ModRes;
+
+  assert.deepEqual(mod.sets, [
+    { id: 'current', current: true, runtime: 'protobuf 7', grpc_python_lt: '<1.86' },
+    { id: 'protobuf6', current: false, runtime: 'protobuf 6', grpc_python_lt: '<1.79' },
+  ]);
+
+  const checkTagged = (pkgs: Tagged[]) => {
+    const by = (plugin: string, prefix: string) => pkgs.find((p) => p.plugin === plugin && p.version.startsWith(prefix));
+    assert.deepEqual(by('grpc/python', '1.85.2.1.') && { set: by('grpc/python', '1.85.2.1.')!.set, runtime: by('grpc/python', '1.85.2.1.')!.runtime }, { set: 'current', runtime: 'protobuf 7' });
+    assert.deepEqual(by('protocolbuffers/python', '36.2.0.1.') && { set: by('protocolbuffers/python', '36.2.0.1.')!.set, runtime: by('protocolbuffers/python', '36.2.0.1.')!.runtime }, { set: 'current', runtime: 'protobuf 7' });
+    assert.deepEqual(by('grpc/python', '1.78.1.1.') && { set: by('grpc/python', '1.78.1.1.')!.set, runtime: by('grpc/python', '1.78.1.1.')!.runtime }, { set: 'protobuf6', runtime: 'protobuf 6' });
+    assert.deepEqual(by('protocolbuffers/python', '33.5.0.1.') && { set: by('protocolbuffers/python', '33.5.0.1.')!.set, runtime: by('protocolbuffers/python', '33.5.0.1.')!.runtime }, { set: 'protobuf6', runtime: 'protobuf 6' });
+    assert.deepEqual(by('bufbuild/es', '2.17.0-') && { set: by('bufbuild/es', '2.17.0-')!.set, runtime: by('bufbuild/es', '2.17.0-')!.runtime }, { set: 'current', runtime: null });
+    assert.deepEqual(by('grpc/python', '1.70.0.1.') && { set: by('grpc/python', '1.70.0.1.')!.set, runtime: by('grpc/python', '1.70.0.1.')!.runtime }, { set: null, runtime: null });
+  };
+  checkTagged(mod.packages);
+  checkTagged(mod.commits[0]!.packages);
+  assert.equal(mod.copied.length, 1);
+  assert.equal(mod.copied[0]!.set, null);
+  assert.equal(mod.copied[0]!.runtime, null);
+
+  const commitRes = await app.request('/api/modules/hello/commits/main');
+  assert.equal(commitRes.status, 200);
+  const commitBody = await commitRes.json() as { packages: Tagged[] };
+  checkTagged(commitBody.packages);
 });
