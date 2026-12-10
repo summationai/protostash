@@ -69,6 +69,8 @@ async function main() {
     return Buffer.from(await r.arrayBuffer());
   }
   const withoutHash = (u: URL) => { const c = new URL(u); c.hash = ''; return c.toString(); };
+  // This registry's file, fetched by its path at BSR_URL whatever host its links name.
+  const here = (u: URL) => new URL(u.pathname, BSR).toString();
   const hrefs = (page: string, base: string) => [...page.matchAll(/href="([^"]+)"/g)].map((m) => new URL(m[1]!.replaceAll('&amp;', '&'), base));
 
   async function put(registry: 'python' | 'npm', filename: string, body: Buffer) {
@@ -99,7 +101,7 @@ async function main() {
     const stated = ours.hash.match(/^#sha256=([0-9a-f]{64})$/)?.[1];
     const want = sha('sha256', theirs).digest('hex');
     if (stated !== want) throw new Error(`differs: ${filename} (this registry's index states another sha256)`);
-    if (sha('sha256', await get(withoutHash(ours), bsrAuth)).digest('hex') !== want) throw new Error(`differs: ${filename} (the file this registry serves)`);
+    if (sha('sha256', await get(here(ours), bsrAuth)).digest('hex') !== want) throw new Error(`differs: ${filename} (the file this registry serves)`);
     return outcome;
   }
 
@@ -123,7 +125,7 @@ async function main() {
       if (!ours) throw new Error(`copied but not listed: ${name}@${version}`);
     }
     if (ours.integrity !== `sha512-${sha('sha512', theirs).digest('base64')}`) throw new Error(`differs: ${name}@${version} (this registry's packument states another integrity)`);
-    if (!(await get(ours.tarball, bsrAuth)).equals(theirs)) throw new Error(`differs: ${name}@${version} (the file this registry serves)`);
+    if (!(await get(here(new URL(ours.tarball)), bsrAuth)).equals(theirs)) throw new Error(`differs: ${name}@${version} (the file this registry serves)`);
     return outcome;
   }
 
