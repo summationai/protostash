@@ -22,8 +22,9 @@ import { fileURLToPath } from 'node:url';
 const BUF = 'https://buf.build';
 
 // The pins a file names: a uv.lock, a yarn.lock, a package-lock.json, or a pin file.
-export function pinsIn(file: string, text: string): string[] {
+export function pinsIn(file: string, raw: string): string[] {
   const name = basename(file);
+  const text = raw.replaceAll('\r\n', '\n');
   if (name === 'uv.lock') {
     return text.split(/^\[\[package\]\]$/m).flatMap((block) => {
       const field = (k: string) => block.match(new RegExp(`^${k} = "([^"]+)"$`, 'm'))?.[1];
@@ -52,8 +53,8 @@ const sha = (alg: 'sha256' | 'sha512', b: Buffer) => createHash(alg).update(b);
 
 async function main() {
   const args = process.argv.slice(2);
-  const check = args[0] === '--check';
-  const files = check ? args.slice(1) : args;
+  const check = args.includes('--check');
+  const files = args.filter((a) => a !== '--check');
   if (!files.length) throw new Error('usage: node scripts/copy-from-bsr.ts [--check] <lockfile or pin file> …');
 
   const env = (k: string) => { const v = process.env[k]; if (!v) throw new Error(`set ${k}`); return v; };
@@ -65,9 +66,11 @@ async function main() {
   // Errors name the path only: never a query string or a header.
   async function get(url: string, headers: Record<string, string>): Promise<Buffer> {
     const r = await fetch(url, { headers, signal: AbortSignal.timeout(120_000) });
-    if (!r.ok) throw new Error(`${r.status} from ${url.split('?')[0]}`);
+    if (!r.ok) throw Object.assign(new Error(`${r.status} from ${url.split('?')[0]}`), { status: r.status });
     return Buffer.from(await r.arrayBuffer());
   }
+  // An index or packument that isn't there is empty; any other failure (a refused token, a 5xx) stops that pin.
+  const absent = <T>(empty: T) => (e: Error & { status?: number }): T => { if (e.status === 404) return empty; throw e; };
   const withoutHash = (u: URL) => { const c = new URL(u); c.hash = ''; return c.toString(); };
   // This registry's file, fetched by its path at BSR_URL whatever host its links name.
   const here = (u: URL) => new URL(u.pathname, BSR).toString();
@@ -83,7 +86,7 @@ async function main() {
     const [name, version] = pin.split('==') as [string, string];
     const filename = `${name.replaceAll('-', '_')}-${version}-py3-none-any.whl`;
     const find = async (base: string, headers: Record<string, string>) => {
-      const page = await get(base, headers).then((b) => b.toString()).catch(() => '');
+      const page = await get(base, headers).then((b) => b.toString()).catch(absent(''));
       return hrefs(page, base).find((u) => decodeURIComponent(u.pathname).endsWith(`/${filename}`));
     };
     const theirUrl = await find(`${BUF}/gen/python/${name}/`, bufAuth);
@@ -111,7 +114,7 @@ async function main() {
     const filename = `${name.split('/')[1]}-${version}.tgz`;
     type Doc = { versions?: Record<string, { dist: { tarball: string; integrity?: string } }> };
     const doc = async (base: string, headers: Record<string, string>) =>
-      JSON.parse((await get(`${base}/gen/npm/v1/${name.replace('/', '%2f')}`, headers).catch(() => Buffer.from('{}'))).toString()) as Doc;
+      JSON.parse((await get(`${base}/gen/npm/v1/${name.replace('/', '%2f')}`, headers).catch(absent(Buffer.from('{}')))).toString()) as Doc;
     const tarball = (await doc(BUF, bufBearer)).versions?.[version]?.dist.tarball;
     if (!tarball) throw new Error(`buf.build has no ${name}@${version}`);
     const theirs = await get(tarball, bufBearer);

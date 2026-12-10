@@ -65,5 +65,6 @@ test('package-lock.json: @buf packages, nested ones too', () => {
 });
 
 test('a pin file: one pin per line, # comments at the start of a line or after a pin', () => {
+  assert.deepEqual(pinsIn('uv.lock', `[[package]]\r\nname = "acme-common-grpc-python"\r\nversion = "1.78.1.1.20261102101530+0b5e2a1c9d4f"\r\nsource = { registry = "https://buf.build/gen/python" }\r\n`), [PY], 'CRLF lockfiles');
   assert.deepEqual(pinsIn('pins.txt', `# from uv.lock\n${PY}  # service a\n\n${NPM}\n`), [PY, NPM]);
 });
