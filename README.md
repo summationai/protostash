@@ -1,6 +1,6 @@
 # protostash
 
-A private protobuf registry for the buf CLI, on agent.cloud.
+A private protobuf registry for the buf CLI, on agent.cloud. Website: [protostash.agent.cloud](https://protostash.agent.cloud/).
 
 A drop-in replacement for the parts of the [Buf Schema Registry](https://buf.build) most teams use. The stock buf CLI
 pushes to it, it serves Python and npm SDK packages under buf.build's names and versions, and it shows your modules and
