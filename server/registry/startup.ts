@@ -10,6 +10,91 @@ import { ownerFromConfig, theOrg } from './tokens.ts';
 
 class SeedUnavailable extends Error {}
 
+const TRANSIENT_CODES = new Set([
+  'EAI_AGAIN',
+  'ENOTFOUND',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  '57P01',
+  '57P02',
+  '57P03',
+]);
+const SQLSTATE_CONNECTION = /^08[0-9A-Z]{3}$/;
+
+export const STARTUP_RETRY_DEFAULTS = {
+  initialWaitMs: 1_000,
+  maxWaitMs: 15_000,
+  maxTotalMs: 120_000,
+} as const;
+
+export type StartupRetryOptions = {
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  initialWaitMs?: number;
+  maxWaitMs?: number;
+  maxTotalMs?: number;
+};
+
+function classifyTransientDbError(error: unknown, depth: number): string | null {
+  if (!error || typeof error !== 'object') return null;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  if (code) {
+    if (TRANSIENT_CODES.has(code) || SQLSTATE_CONNECTION.test(code)) return code;
+    return null;
+  }
+  if (depth < 4 && error instanceof AggregateError && error.errors.length > 0) {
+    const codes = error.errors.map((inner) => classifyTransientDbError(inner, depth + 1));
+    return codes.every((c): c is string => c !== null) ? codes[0]! : null;
+  }
+  const message = 'message' in error && typeof error.message === 'string' ? error.message : '';
+  if (message.includes('timeout exceeded when trying to connect')) return 'connection_timeout';
+  if (message.includes('Connection terminated')) return 'connection_terminated';
+  return null;
+}
+
+// Returns a safe error code or SQLSTATE when `error` is a transient DNS or database connection failure, or null
+// otherwise. Never returns the raw error message, which may carry the database host or URL.
+export function transientDbErrorCode(error: unknown): string | null {
+  return classifyTransientDbError(error, 0);
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// Retries transient DNS or database connection errors during boot with exponential backoff (1 s, doubling, capped at
+// 15 s per wait, at most 120 s total). Any other error throws at once.
+export async function withStartupRetry<T>(fn: () => Promise<T>, opts: StartupRetryOptions = {}): Promise<T> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? defaultSleep;
+  const initialWaitMs = opts.initialWaitMs ?? STARTUP_RETRY_DEFAULTS.initialWaitMs;
+  const maxWaitMs = opts.maxWaitMs ?? STARTUP_RETRY_DEFAULTS.maxWaitMs;
+  const maxTotalMs = opts.maxTotalMs ?? STARTUP_RETRY_DEFAULTS.maxTotalMs;
+  const startedAt = now();
+  let delayMs = initialWaitMs;
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const code = transientDbErrorCode(error);
+      if (!code) throw error;
+      const elapsedMs = Math.max(0, now() - startedAt);
+      const remainingMs = maxTotalMs - elapsedMs;
+      if (remainingMs <= 0) {
+        log.error('database unavailable at startup, giving up', { code, attempts: attempt, elapsed_ms: elapsedMs });
+        throw error;
+      }
+      const waitMs = Math.min(delayMs, remainingMs);
+      log.warn('database unavailable at startup, retrying', { code, attempt, wait_ms: waitMs });
+      await sleep(waitMs);
+      delayMs = Math.min(delayMs * 2, maxWaitMs);
+    }
+  }
+}
+
 async function writeSeedBlob(key: string, bytes: Uint8Array, contentType?: string) {
   const signal = AbortSignal.timeout(5_000);
   // The SDK can spend time resolving credentials or backing off before it checks the request signal.
@@ -23,10 +108,10 @@ async function writeSeedBlob(key: string, bytes: Uint8Array, contentType?: strin
   }
 }
 
-export async function startRegistry() {
+async function startRegistryOnce() {
   await ownerFromConfig();
   const { id } = await theOrg();
-  const saved = await tx(async (db) => {
+  return tx(async (db) => {
     // Lock before asking about modules. The other startup (or a first manual create) sees the committed decision.
     const { rows: [org] } = await db.query<{ name: string; hello_seed_state: 0 | 1 | 2 | null }>(
       'SELECT name, hello_seed_state FROM orgs WHERE id = $1 FOR UPDATE', [id]);
@@ -61,5 +146,9 @@ export async function startRegistry() {
       log.warn('hello seed deferred', { step: error.message, error: cause?.message ?? String(cause), code: cause?.code });
     }
   });
+}
+
+export async function startRegistry(opts?: StartupRetryOptions) {
+  const saved = await withStartupRetry(startRegistryOnce, opts);
   if (saved) finishUpload(saved);
 }
